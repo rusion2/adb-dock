@@ -55,8 +55,10 @@ public sealed class DeviceAliasWindow : Window
         {
             var value = input.Text.Trim();
             Alias = value.Length == 0 ? null : value;
-            DialogResult = true;
+            Accepted = true;
+            Close();
         };
+        cancel.Click += (_, _) => Close();
         buttons.Children.Add(cancel);
         buttons.Children.Add(save);
         root.Children.Add(buttons);
@@ -65,4 +67,5 @@ public sealed class DeviceAliasWindow : Window
         FocusManager.SetFocusedElement(this, input);
         Loaded += (_, _) => input.SelectAll();
     }
+    internal bool Accepted { get; private set; }
 }

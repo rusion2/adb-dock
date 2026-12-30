@@ -489,6 +489,8 @@ internal static class Program
         var directory = NewDirectory("settings JSON 中文");
         var store = new SettingsStore(directory);
         var defaults = store.Load();
+        Check(defaults.AutoHideEdge && !defaults.ShowEdgeIcons, "idle edge retraction and serial text are defaults");
+        Equal(DockSkin.Pixel, defaults.Skin, "default dock theme");
         Check(defaults.Topmost && defaults.ShowFloatingTab && defaults.AutoCollapse && defaults.AutoCollapseDelaySeconds == 2 && !defaults.AutoStart,
             "missing configuration defaults to a visible floating tab and two-second automatic collapse");
         Check(!defaults.HasConnectedDevice, "fresh settings have yet to see the first online device");
@@ -502,6 +504,9 @@ internal static class Program
             Topmost = false,
             ShowFloatingTab = false,
             AutoCollapse = false,
+            AutoHideEdge = false,
+            ShowEdgeIcons = true,
+            Skin = DockSkin.Peach,
             HasConnectedDevice = true,
             AutoCollapseDelaySeconds = 17,
             AutoStart = true,
@@ -534,8 +539,9 @@ internal static class Program
         Equal(corrupt, File.ReadAllText(backups[0]), "backup preserves original damaged bytes");
         Equal(JsonSerializer.Serialize(settings), JsonSerializer.Serialize(store.Load()), "configuration recovers after explicit save");
         Check(store.LoadError is null, "successful recovery clears load error");
-        File.WriteAllText(Path.Combine(directory, "settings.json"), "{\"AdbPath\":null,\"ScrcpyPath\":null,\"ScreenshotDirectory\":null,\"DeviceAliases\":null,\"Side\":999}");
+        File.WriteAllText(Path.Combine(directory, "settings.json"), "{\"AdbPath\":null,\"ScrcpyPath\":null,\"ScreenshotDirectory\":null,\"DeviceAliases\":null,\"Side\":999,\"Skin\":999}");
         var normalized = new SettingsStore(directory).Load();
+        Equal(DockSkin.Pixel, normalized.Skin, "invalid dock theme falls back to Pixel");
         Equal("", normalized.AdbPath, "null adb path normalized");
         Equal("", normalized.ScrcpyPath, "null scrcpy path normalized");
         Equal(0, normalized.DeviceAliases.Count, "null device aliases normalize to an empty mapping");

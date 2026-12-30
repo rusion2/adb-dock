@@ -67,7 +67,9 @@ public static partial class OperationsChecks
             ("AdbOperations/MirrorManager: reconnects retire generations and idle serial queues", ReconnectResourcesAsync),
             ("AdbOperations: install exit code and Success/Failure text", InstallAsync),
             ("AdbOperations: APK type and missing-file validation", ApkValidationAsync),
-            ("AdbOperations: key whitelist and exact directed arguments", KeysAsync),
+            ("ADB commands: target binding, quoting, limits and failure output", CommandsAsync),
+            ("ADB commands: JSON round-trip, merge and invalid file rejection", CommandFilesAsync),
+            ("Screen recording: automatic finish, MP4 validation and transport replacement", RecordingAsync),
             ("AdbOperations: fixed getprop queries and selected serial", InfoAsync),
             ("Performance: CPU deltas, memory fallback and partial battery parsing", PerformanceParsersAsync),
             ("Performance: directed read-only commands and partial unavailable results", PerformanceSamplingAsync),
@@ -139,7 +141,7 @@ public static partial class OperationsChecks
     {
         var apk = await MakeApkAsync(directory);
         await using var operations = new AdbOperations(fake.Executable);
-        await ExpectAsync<InvalidOperationException>(() => operations.SendKeyAsync("unknown", "Home"));
+        await ExpectAsync<InvalidOperationException>(() => operations.RunCommandAsync("unknown", "get-state"));
         await ExpectAsync<InvalidOperationException>(() => operations.ReadInfoAsync("unknown"));
         await ExpectAsync<InvalidOperationException>(() => operations.ScreenshotAsync("unknown", Path.Combine(directory, "offline.png")));
         await ExpectAsync<InvalidOperationException>(() => operations.InstallAsync("unknown", apk));
@@ -148,7 +150,7 @@ public static partial class OperationsChecks
         await ExpectAsync<InvalidOperationException>(() => operations.MonitorPerformanceAsync("unknown", _ => { }));
         operations.UpdateOnlineDevices(["formerly-online"]);
         operations.UpdateOnlineDevices([]);
-        await ExpectAsync<InvalidOperationException>(() => operations.SendKeyAsync("formerly-online", "Back"));
+        await ExpectAsync<InvalidOperationException>(() => operations.RunCommandAsync("formerly-online", "get-state"));
         await using var mirrors = new MirrorManager(fake.Executable, fake.Executable);
         await ExpectAsync<InvalidOperationException>(() => mirrors.StartOrShowAsync("unknown"));
         mirrors.UpdateOnlineDevices(["formerly-online"]);
@@ -197,24 +199,6 @@ public static partial class OperationsChecks
         await ExpectAsync<ArgumentException>(() => operations.InstallAsync("apk-validation", textFile));
         await ExpectAsync<FileNotFoundException>(() => operations.InstallAsync("apk-validation", Path.Combine(directory, "missing.apk")));
         Check(fake.Count == 0, "APK validation happens before process creation.");
-    }
-
-    private static async Task KeysAsync(FakeTool fake, string directory)
-    {
-        const string serial = "selected 手机 & ' ; device";
-        await using var operations = new AdbOperations(fake.Executable);
-        operations.UpdateOnlineDevices([serial]);
-        foreach (var (key, code) in new[] { ("Home", "3"), ("Back", "4"), ("Recent", "187"), ("Wake", "224") })
-        {
-            var task = operations.SendKeyAsync(serial, key);
-            var peer = await fake.NextAsync();
-            EqualArguments(peer, "-s", serial, "shell", "input", "keyevent", code);
-            await peer.SendAsync(exitCode: 0);
-            await task.WaitAsync(Deadline);
-        }
-        foreach (var key in new[] { "Home;reboot", "26", "Shutdown", "input keyevent 3" })
-            await ExpectAsync<ArgumentException>(() => operations.SendKeyAsync(serial, key));
-        Check(fake.Count == 4, "Non-whitelisted remote shell input never launches a client.");
     }
 
     private static async Task InfoAsync(FakeTool fake, string directory)
@@ -289,12 +273,12 @@ public static partial class OperationsChecks
         var running = operations.InstallAsync("queue-A", apk);
         var held = await fake.NextAsync();
         EqualArguments(held, "-s", "queue-A", "install", "-r", apk);
-        var queued = operations.SendKeyAsync("queue-A", "Home");
+        var queued = operations.RunCommandAsync("queue-A", "get-state");
         Check(!queued.IsCompleted, "Same-device short operation waits behind installation.");
 
-        var otherDevice = operations.SendKeyAsync("queue-B", "Back");
+        var otherDevice = operations.RunCommandAsync("queue-B", "get-state");
         var independent = await fake.NextAsync();
-        EqualArguments(independent, "-s", "queue-B", "shell", "input", "keyevent", "4");
+        EqualArguments(independent, "-s", "queue-B", "get-state");
         await independent.SendAsync(exitCode: 0);
         await otherDevice.WaitAsync(Deadline);
         Check(!running.IsCompleted && !queued.IsCompleted, "Other devices run without releasing the held device queue.");
@@ -304,12 +288,12 @@ public static partial class OperationsChecks
         await ExpectAsync<OperationCanceledException>(() => running);
         await ExpectAsync<OperationCanceledException>(() => queued);
         await held.WaitForExitAsync();
-        var fresh = operations.SendKeyAsync("queue-A", "Recent");
+        var fresh = operations.RunCommandAsync("queue-A", "get-state");
         var explicitRequest = await fake.NextAsync();
-        EqualArguments(explicitRequest, "-s", "queue-A", "shell", "input", "keyevent", "187");
+        EqualArguments(explicitRequest, "-s", "queue-A", "get-state");
         await explicitRequest.SendAsync(exitCode: 0);
         await fresh.WaitAsync(Deadline);
-        Check(fake.Count == 3, "Reconnect never replays the queued Home or old installation.");
+        Check(fake.Count == 3, "Reconnect never replays the queued command or old installation.");
     }
 
     private static async Task ReplaceTransportAsync(FakeTool fake, string directory)
@@ -321,7 +305,7 @@ public static partial class OperationsChecks
         var install = operations.InstallAsync(serial, apk);
         var installer = await fake.NextAsync();
         EqualArguments(installer, "-t", "41", "install", "-r", apk);
-        var queued = operations.SendKeyAsync(serial, "Home");
+        var queued = operations.RunCommandAsync(serial, "get-state");
         var logs = operations.ReadLogcatAsync(serial, _ => { });
         var logcat = await fake.NextAsync();
         EqualArguments(logcat, "-t", "41", "logcat", "-v", "time");
@@ -338,10 +322,10 @@ public static partial class OperationsChecks
         await installer.WaitForExitAsync();
         await logcat.WaitForExitAsync();
 
-        var fresh = operations.SendKeyAsync(serial, "Back");
-        var key = await fake.NextAsync();
-        EqualArguments(key, "-t", "42", "shell", "input", "keyevent", "4");
-        await key.SendAsync(exitCode: 0);
+        var fresh = operations.RunCommandAsync(serial, "get-state");
+        var stateRequest = await fake.NextAsync();
+        EqualArguments(stateRequest, "-t", "42", "get-state");
+        await stateRequest.SendAsync(exitCode: 0);
         await fresh.WaitAsync(Deadline);
         Check(fake.Count == 3, "Only a new explicit request may use the new transport.");
     }
@@ -367,11 +351,11 @@ public static partial class OperationsChecks
         await peer.SendAsync(output: new string('o', 70000) + " stdout-marker\n",
             error: new string('e', 70000) + " stderr-marker\n");
         await bothStreams.Task.WaitAsync(Deadline);
-        var key = operations.SendKeyAsync("logcat", "Home");
-        var keyPeer = await fake.NextAsync();
-        EqualArguments(keyPeer, "-s", "logcat", "shell", "input", "keyevent", "3");
-        await keyPeer.SendAsync(exitCode: 0);
-        await key.WaitAsync(Deadline);
+        var stateRequest = operations.RunCommandAsync("logcat", "get-state");
+        var statePeer = await fake.NextAsync();
+        EqualArguments(statePeer, "-s", "logcat", "get-state");
+        await statePeer.SendAsync(exitCode: 0);
+        await stateRequest.WaitAsync(Deadline);
         Check(!logcat.IsCompleted, "Logcat does not hold the short-command gate.");
         cancellation.Cancel();
         await ExpectAsync<OperationCanceledException>(() => logcat);
@@ -383,7 +367,7 @@ public static partial class OperationsChecks
         await ExpectAsync<OperationCanceledException>(() => secondLogcat);
         await secondPeer.WaitForExitAsync();
         await operations.DisposeAsync();
-        await ExpectAsync<ObjectDisposedException>(() => operations.SendKeyAsync("logcat", "Home"));
+        await ExpectAsync<ObjectDisposedException>(() => operations.RunCommandAsync("logcat", "get-state"));
     }
 
     private static async Task LogcatFailureAsync(FakeTool fake, string directory)

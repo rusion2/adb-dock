@@ -20,10 +20,11 @@ public sealed class SettingsWindow : Window
 {
     private readonly TextBox adbPath = new(), scrcpyPath = new(), screenshots = new();
     private readonly TextBox autoCollapseDelay = new() { Width = 72, HorizontalContentAlignment = HorizontalAlignment.Center };
-    private readonly CheckBox topmost = new() { Content = "窗口置顶" }, startup = new() { Content = "登录 Windows 后自动启动" },
-        autoCollapse = new() { Content = "鼠标移开后自动收起面板" };
+    private readonly CheckBox topmost = new() { Content = "浮窗和设备列表置顶" }, startup = new() { Content = "登录 Windows 后自动启动" },
+        autoCollapse = new() { Content = "鼠标移开后自动收起设备列表" };
     private readonly TextBlock feedback = new() { Foreground = Palette.Red, Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
     public AppSettings Value { get; private set; }
+    internal bool Accepted { get; private set; }
     public SettingsWindow(AppSettings settings, string dataDirectory, bool focusAdb = false)
     {
         Value = settings;
@@ -33,6 +34,70 @@ public sealed class SettingsWindow : Window
         AutomationProperties.SetAutomationId(autoCollapse, "AutoCollapseCheckBox");
         AutomationProperties.SetAutomationId(autoCollapseDelay, "AutoCollapseDelayInput");
         var root = new StackPanel { Margin = new Thickness(22) };
+        root.Children.Add(new TextBlock { Text = "贴边浮窗", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        var autoHideEdge = new CheckBox
+        {
+            Content = "贴边后缩为色条（鼠标离开 1 秒后缩进，移入时显示）",
+            IsChecked = settings.AutoHideEdge
+        };
+        AutomationProperties.SetAutomationId(autoHideEdge, "AutoHideEdgeCheckBox");
+        root.Children.Add(autoHideEdge);
+        var display = new WrapPanel { Margin = new Thickness(0, 4, 0, 14) };
+        display.Children.Add(new TextBlock { Text = "设备显示", Margin = new Thickness(0, 0, 18, 0) });
+        var text = new RadioButton { Content = "文字（序列号末两位）", IsChecked = !settings.ShowEdgeIcons };
+        var icons = new RadioButton { Content = "手机图标", IsChecked = settings.ShowEdgeIcons, Margin = new Thickness(12, 0, 0, 0) };
+        AutomationProperties.SetAutomationId(text, "EdgeTextOption");
+        AutomationProperties.SetAutomationId(icons, "EdgeIconOption");
+        display.Children.Add(text);
+        display.Children.Add(icons);
+        root.Children.Add(display);
+        root.Children.Add(new TextBlock { Text = "浮窗主题", FontWeight = FontWeights.SemiBold });
+        var scenes = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(-3, 7, -3, 0) };
+        var orbs = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(-3, 0, -3, 12) };
+        var darkSelection = Palette.Brush("#E8F3FC");
+        var chosenSkin = settings.Skin;
+        foreach (var skin in Enum.GetValues<DockSkin>())
+        {
+            var theme = DockTheme.For(skin);
+            var ball = new GazeBall();
+            ball.Configure(theme, horizontal: true);
+            ball.Loaded += (_, _) => ball.LookAt(new Point(-60, -40));
+            var choice = new RadioButton
+            {
+                Style = (Style)FindResource("ThemeChoice"), Content = PreviewRail(theme, ball, icons),
+                Tag = theme.Name, GroupName = "DockTheme", IsChecked = skin == chosenSkin,
+                Margin = new Thickness(3, 0, 3, 6),
+                BorderBrush = theme.IsDark ? theme.Rim : theme.Accent,
+                Background = theme.IsDark ? darkSelection : theme.Header
+            };
+            AutomationProperties.SetAutomationId(choice, "DockTheme" + skin);
+            AutomationProperties.SetName(choice, theme.Name);
+            choice.Checked += (_, _) => chosenSkin = skin;
+            PreviewMouseMove += (_, e) => ball.LookAt(e.GetPosition(ball));
+            (theme.Linked ? scenes : orbs).Children.Add(choice);
+        }
+        root.Children.Add(scenes);
+        root.Children.Add(orbs);
+        root.Children.Add(new TextBlock { Text = "独立设备面板", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        var panelOptions = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 3, 0, 0) };
+        root.Children.Add(panelOptions);
+        CheckBox Option(string title, string id, bool enabled)
+        {
+            var box = new CheckBox { Content = title, IsChecked = enabled };
+            AutomationProperties.SetAutomationId(box, id);
+            panelOptions.Children.Add(box);
+            return box;
+        }
+        var pin = Option("默认置顶", "PanelTopmost", settings.PanelTopmost);
+        var collapse = Option("默认自动收起", "PanelAutoCollapse", settings.PanelAutoCollapse);
+        var remember = Option("按设备记忆位置", "RememberPanels", settings.RememberPanels);
+        var arrange = Option("新面板自动错开", "ArrangePanels", settings.ArrangePanels);
+        var keep = Option("断开后保留面板", "KeepOfflinePanels", settings.KeepOfflinePanels);
+        root.Children.Add(new TextBlock
+        {
+            Text = "面板右上角可单独设置自动收起和置顶。自动收起与设备列表共用等待时间。",
+            FontSize = 11, Foreground = Palette.Gray, Margin = new Thickness(0, 2, 0, 16)
+        });
         root.Children.Add(new TextBlock { Text = "ADB 与 scrcpy", FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
         root.Children.Add(DownloadInstructions("下载并解压 Windows 版 ", "Android SDK Platform-Tools",
             "https://developer.android.com/tools/releases/platform-tools", "，点击“浏览”选择 adb.exe。点击“检测工具”，确认通过后保存。"));
@@ -68,7 +133,7 @@ public sealed class SettingsWindow : Window
             Text = "路径留空时，先查找系统 PATH，再查找随附工具。", FontSize = 11, Foreground = Palette.Gray,
             Margin = new Thickness(0, 8, 0, 12)
         });
-        AddPath(root, "截图默认目录", screenshots, settings.ScreenshotDirectory, true, "ScreenshotDirectory");
+        AddPath(root, "截图和录屏默认目录", screenshots, settings.ScreenshotDirectory, true, "ScreenshotDirectory");
         topmost.IsChecked = settings.Topmost; startup.IsChecked = settings.AutoStart;
         autoCollapse.IsChecked = settings.AutoCollapse;
         autoCollapseDelay.Text = settings.AutoCollapseDelaySeconds.ToString(CultureInfo.InvariantCulture);
@@ -78,9 +143,6 @@ public sealed class SettingsWindow : Window
         AutomationProperties.SetLabeledBy(autoCollapseDelay, delayLabel);
         delayRow.Children.Add(delayLabel); delayRow.Children.Add(autoCollapseDelay);
         delayRow.Children.Add(new TextBlock { Text = "秒（1–300）", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Foreground = Palette.Gray });
-        delayRow.IsEnabled = settings.AutoCollapse;
-        autoCollapse.Checked += (_, _) => delayRow.IsEnabled = true;
-        autoCollapse.Unchecked += (_, _) => delayRow.IsEnabled = false;
         root.Children.Add(delayRow);
         root.Children.Add(new TextBlock
         {
@@ -108,8 +170,7 @@ public sealed class SettingsWindow : Window
                     delay is >= AppSettings.MinimumAutoCollapseDelaySeconds and <= AppSettings.MaximumAutoCollapseDelaySeconds;
                 if (!validDelay)
                 {
-                    if (enabled) throw new InvalidOperationException("自动收起等待时间请输入 1 至 300 之间的整数（秒）。");
-                    delay = settings.AutoCollapseDelaySeconds;
+                    throw new InvalidOperationException("自动收起等待时间请输入 1 至 300 之间的整数（秒）。");
                 }
                 if (!string.IsNullOrWhiteSpace(adbPath.Text)) ToolResolver.Resolve(adbPath.Text, "adb.exe");
                 var directory = Path.GetFullPath(screenshots.Text.Trim());
@@ -117,12 +178,20 @@ public sealed class SettingsWindow : Window
                 {
                     AdbPath = adbPath.Text.Trim(), ScrcpyPath = scrcpyPath.Text.Trim(), ScreenshotDirectory = directory,
                     Topmost = topmost.IsChecked == true, AutoStart = startup.IsChecked == true,
-                    ShowFloatingTab = settings.ShowFloatingTab, AutoCollapse = enabled, AutoCollapseDelaySeconds = delay
+                    ShowFloatingTab = settings.ShowFloatingTab, AutoHideEdge = autoHideEdge.IsChecked == true,
+                    ShowEdgeIcons = icons.IsChecked == true,
+                    Skin = chosenSkin,
+                    PanelTopmost = pin.IsChecked == true, PanelAutoCollapse = collapse.IsChecked == true,
+                    RememberPanels = remember.IsChecked == true, ArrangePanels = arrange.IsChecked == true,
+                    KeepOfflinePanels = keep.IsChecked == true,
+                    AutoCollapse = enabled, AutoCollapseDelaySeconds = delay
                 };
-                DialogResult = true;
+                Accepted = true;
+                Close();
             }
             catch (Exception ex) { ShowError(ex.Message); }
         };
+        cancel.Click += (_, _) => Close();
         buttons.Children.Add(cancel); buttons.Children.Add(save);
         footer.Children.Add(feedback); footer.Children.Add(buttons);
         var assembly = typeof(SettingsWindow).Assembly;
@@ -152,6 +221,54 @@ public sealed class SettingsWindow : Window
                 adbPath.SelectAll();
             };
         }
+    }
+
+    private Viewbox PreviewRail(DockTheme theme, GazeBall ball, RadioButton icons)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new Border { Width = 14, Child = theme.Grip(true) });
+        foreach (var (label, status) in new[] { ("78", theme.Online), ("ZX", theme.Unauthorized), ("55", theme.Offline) })
+        {
+            var tile = new Grid { Width = 32, Height = 26, Margin = new Thickness(0, 0, 4, 0) };
+            tile.Children.Add(new DockTile { Skin = theme.Skin, Fill = status.Tile });
+            var suffix = new TextBlock
+            {
+                Text = label, FontFamily = theme.LabelFont, FontWeight = FontWeights.Bold, FontSize = 15,
+                Margin = theme.Skin is DockSkin.Train or DockSkin.Caterpillar ? new Thickness(0, 0, 0, 4) : default,
+                Foreground = theme.TileInk, HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var size = theme.Linked ? 16 : 22;
+            var phone = new Viewbox
+            {
+                Margin = suffix.Margin, Width = size, Height = size,
+                Child = new System.Windows.Shapes.Path
+                {
+                    Data = (Geometry)FindResource("PhoneGlyphGeometry"), Style = (Style)FindResource("ToolbarGlyph"),
+                    Stroke = theme.TileInk
+                }
+            };
+            void UpdateLabel(object? sender, RoutedEventArgs? args)
+            {
+                suffix.Visibility = icons.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+                phone.Visibility = icons.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            }
+            icons.Checked += UpdateLabel;
+            icons.Unchecked += UpdateLabel;
+            UpdateLabel(null, null);
+            tile.Children.Add(suffix);
+            tile.Children.Add(phone);
+            row.Children.Add(tile);
+        }
+        row.Children.Add(new Border { Child = ball, Width = 32 });
+        return new Viewbox
+        {
+            Height = theme.Linked ? 34 : 26, Child = new Border
+            {
+                Child = row, Padding = new Thickness(2, 1, 2, 1), BorderThickness = new Thickness(1),
+                Background = theme.Rail, BorderBrush = theme.Rim, CornerRadius = new CornerRadius(theme.Radius)
+            }
+        };
     }
 
     private TextBlock DownloadInstructions(string prefix, string linkText, string url, string suffix)
@@ -237,7 +354,7 @@ public sealed class SettingsWindow : Window
         {
             if (folder)
             {
-                var picker = new OpenFolderDialog { Title = "选择截图目录", Multiselect = false };
+                var picker = new OpenFolderDialog { Title = "选择截图和录屏目录", Multiselect = false };
                 if (picker.ShowDialog(this) == true) text.Text = picker.FolderName;
             }
             else

@@ -69,7 +69,7 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
         new SettingsStore(artifactDirectory).Save(new AppSettings
         {
             AdbPath = Path.Combine(artifactDirectory, "missing", "adb.exe"), ScrcpyPath = tool, ScreenshotDirectory = artifactDirectory,
-            AutoStart = false, Topmost = false, ShowFloatingTab = true, AutoCollapse = true,
+            AutoStart = false, Topmost = false, ShowFloatingTab = true, AutoCollapse = true, AutoHideEdge = false,
             AutoCollapseDelaySeconds = 2, Side = DockSide.None
         });
         application.Startup += (_, _) => application.Dispatcher.BeginInvoke(new Action(async () =>
@@ -109,7 +109,7 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                     var outside = OutsidePoint(); var now = Environment.TickCount64;
                     Invoke("EvaluateAutoCollapse", outside, now);
                     Invoke("EvaluateAutoCollapse", outside, now + 10000);
-                    Require(!Field<bool>(window, "collapsed"), "first-run setup collapsed while the user was reading");
+                    Require(window.IsVisible, "first-run setup collapsed while the user was reading");
                     Capture(window, "17-first-launch-configure-adb.png");
 
                     await InspectDialog(() => setup.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)), async dialog =>
@@ -201,81 +201,64 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 }
                 await Task.CompletedTask;
             });
-            await Check("full device switcher preserves its surface and routes actions to the selected serial", async () =>
+            await Check("two fixed panels run tools independently and reuse the same serial", async () =>
             {
-                Invoke("OpenDevice", model.Devices.First(row => row.Serial == "UI-D"));
+                var listBounds = Desktop.Bounds(window);
+                var edgeBounds = Desktop.Bounds(window.Edge);
+                var first = OpenPanel("UI-C");
+                var second = OpenPanel("UI-D");
                 await Layout();
-                Equal("UI-D", model.Selected?.Serial);
-                var actions = Named<UniformGrid>("Actions");
-                Equal(6, actions.Children.Count); Require(actions.IsEnabled, "online actions disabled");
-                Equal("UI-D", Descendants<TextBlock>(window).Single(item => AutomationProperties.GetAutomationId(item) == "SelectedSerial").Text);
-                Equal("mirror,screenshot,install,keys,info,logcat", string.Join(',', actions.Children.OfType<Button>().Select(button => button.Tag)));
-                var picker = Named<ComboBox>("DeviceSwitcher");
-                Equal("Serial", picker.SelectedValuePath); Equal("DisplayText", TextSearch.GetTextPath(picker));
-                Require(PickerOptions(picker).Select(option => option.Serial).ToHashSet().SetEquals(new[] { "UI-C", "UI-D" }), "full picker contains unavailable devices or loses an online device");
-                var surface = Named<StackPanel>("DetailPanel"); var bounds = Desktop.Bounds(window);
-                picker.SelectedValue = "UI-C"; await Layout();
-                Equal("UI-C", model.Selected?.Serial); Equal("Fixture One", model.Selected?.Name);
-                Require(surface.IsVisible && actions.IsEnabled, "switching device left the operation surface");
-                EqualBounds(bounds, Desktop.Bounds(window));
-                var itemsSource = picker.ItemsSource; var chosen = picker.SelectedItem;
-                Invoke("UpdateView");
-                Require(ReferenceEquals(itemsSource, picker.ItemsSource) && ReferenceEquals(chosen, picker.SelectedItem), "unchanged refresh rebuilt picker identity");
-                settings.AutoCollapse = true; settings.AutoCollapseDelaySeconds = 2; Invoke("UpdateView");
-                picker.IsDropDownOpen = true; await Layout();
-                var outside = OutsidePoint(); var now = Environment.TickCount64;
-                Invoke("EvaluateAutoCollapse", outside, now); Invoke("EvaluateAutoCollapse", outside, now + 10_000);
-                Require(!Field<bool>(window, "collapsed"), "open full-device dropdown allowed auto collapse");
-                var longName = "Same Phone " + new string('W', 100);
-                var longModel = longName.Replace(' ', '_');
-                var sameNames = Initial.Replace("Fixture_One", longModel, StringComparison.Ordinal).Replace("Fixture_Two", longModel, StringComparison.Ordinal);
-                await SetSnapshot(sameNames, () => model.Devices.Where(row => row.IsOnline).All(row => row.Name == longName));
-                Equal("UI-C", model.Selected?.Serial); Equal("UI-C", picker.SelectedValue as string);
+                Require(window.Edge.IsVisible && window.IsVisible && first.IsVisible && second.IsVisible, "opening a panel hid a window");
+                EqualBounds(listBounds, Desktop.Bounds(window));
+                EqualBounds(edgeBounds, Desktop.Bounds(window.Edge));
+                Require(ReferenceEquals(first, OpenPanel("UI-C")), "second click duplicated a serial");
+                Require(!Desktop.Bounds(first).Equals(Desktop.Bounds(second)), "new panels stacked at one position");
+                Equal("mirror,screenshot,install,commands,info,logcat", string.Join(',', first.Actions.Children.OfType<Button>().Select(button => button.Tag)));
+                Require(first.Topmost && second.Topmost && first.AutoButton.IsChecked == false, "wrong panel defaults");
+                first.PinButton.IsChecked = false;
+                first.PinButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Require(!first.Topmost && second.Topmost, "pin changed another panel");
+                await SetSnapshot(Initial.Replace("Fixture_One", "Fixture_Two"), () => model.Devices.Single(d => d.Serial == "UI-C").Name == "Fixture Two");
+                Equal("UI-C", first.Row.Serial);
+                Equal("UI-D", second.Row.Serial);
+                ClickAction("commands", "UI-C");
+                ClickAction("commands", "UI-D");
                 await Layout();
-                var options = PickerOptions(picker);
-                foreach (var option in options)
+                var windows = application.Windows.OfType<CommandsWindow>().ToArray();
+                Equal(2, windows.Length);
+                foreach (var commands in windows) commands.RunButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                await Until(() => windows.All(w => w.Output.Text.Contains("UI Fixture Phone")));
+                foreach (var commands in windows)
+                    Require(commands.Output.Text.EndsWith(commands.DeviceText.Text.Split(' ').Last()), "parallel commands mixed targets");
+                var bounds = Desktop.Bounds(first);
+                first.Close();
+                Require(second.IsVisible && windows.All(w => w.IsVisible && w.IsEnabled) && window.Edge.IsVisible,
+                    "closing a panel closed other windows");
+                first = OpenPanel("UI-C");
+                await Layout();
+                Require(!first.Topmost, "per-device pin not restored");
+                EqualBounds(bounds, Desktop.Bounds(first));
+                foreach (var commands in windows) commands.Close();
+                await SetSnapshot(Initial, () => model.Devices.Single(d => d.Serial == "UI-C").Name == "Fixture One");
+                await InspectDialog(() => ClickAction("info", "UI-C"), async dialog =>
                 {
-                    var item = picker.ItemContainerGenerator.ContainerFromItem(option) as ComboBoxItem
-                        ?? throw new InvalidOperationException("Device picker dropdown item missing");
-                    var texts = Descendants<TextBlock>(item).ToArray();
-                    Require(texts.Any(text => text.Text == longName && text.TextTrimming == TextTrimming.CharacterEllipsis),
-                        "long device name does not use ellipsis in the dropdown");
-                    Require(texts.Any(text => text.Text.Contains(option.Serial, StringComparison.Ordinal) &&
-                        text.Text.Contains("在线", StringComparison.Ordinal) && text.TextTrimming == TextTrimming.None),
-                        "dropdown does not display the full serial and online status");
-                    Require(texts.All(text => text.TextWrapping == TextWrapping.NoWrap), "dropdown item wraps");
-                    Equal(option.DisplayText, AutomationProperties.GetName(item));
-                    Equal(option.DisplayText, item.ToolTip as string);
-                }
-                picker.IsDropDownOpen = false; settings.AutoCollapse = false; Invoke("UpdateView");
-                await Layout();
-                var selection = Descendants<TextBlock>(picker).Single(text => text.Text == longName);
-                Equal(TextWrapping.NoWrap, selection.TextWrapping);
-                Equal(TextTrimming.CharacterEllipsis, selection.TextTrimming);
-                Equal(((DevicePicker.DeviceOption)picker.SelectedItem).DisplayText, picker.ToolTip as string);
-                await InspectDialog(() => ClickAction("info"), async dialog =>
-                {
-                    Require(Output(dialog).Text.Contains("UI Fixture Phone UI-C", StringComparison.Ordinal), "full switcher did not send the selected serial to ADB -s");
-                    Require(ReferenceEquals(dialog.Owner, window) && surface.IsVisible, "full operation dialog moved to a different surface");
+                    Require(Output(dialog).Text.Contains("UI Fixture Phone UI-C"), "wrong serial for device details");
+                    Require(second.IsEnabled && window.Edge.IsEnabled && dialog.Owner == null, "tool blocked sibling windows");
                     await Task.CompletedTask;
                 });
-                await SetSnapshot(Initial, () => model.Devices.Single(row => row.Serial == "UI-C").Name == "Fixture One");
-                Equal("UI-C", picker.SelectedValue as string);
-                picker.SelectedValue = "UI-D"; await Layout();
-                Equal("UI-D", model.Selected?.Serial); Equal("Fixture Two", model.Selected?.Name);
-                Equal("UI-D", Descendants<TextBlock>(window).Single(item => AutomationProperties.GetAutomationId(item) == "SelectedSerial").Text);
-                EqualBounds(bounds, Desktop.Bounds(window));
-                Capture(window, "02-device-actions.png");
+                Capture(first, "02-device-actions.png");
+                first.Close();
+                second.Close();
             });
             await Check("unauthorized and offline guidance never selects target", async () =>
             {
-                Invoke("BackClick", window, new RoutedEventArgs());
+                window.ShowFromTray();
                 foreach (var serial in new[] { "UI-A", "UI-B" })
                 {
                     await InspectDialog(() => Invoke("OpenDevice", model.Devices.Single(row => row.Serial == serial)), async dialog =>
                     {
                         Require(Output(dialog).Text.Contains(serial), "guidance lost its serial");
-                        Require(model.Selected is null, "unavailable device became actionable");
+                        Require(!application.Windows.OfType<DevicePanelWindow>().Any(), "unavailable device became actionable");
                         await Task.CompletedTask;
                     });
                 }
@@ -327,7 +310,7 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                             && Directory.GetFiles(settings.ScreenshotDirectory, "*.png").Length == count
                             && !Field<HashSet<string>>(window, "busy").Contains("UI-D"));
                     }
-                    Require(model.Selected is null && !window.OwnedWindows.Cast<Window>().Any(dialog => dialog.IsVisible),
+                    Require(!application.Windows.OfType<DevicePanelWindow>().Any() && !window.OwnedWindows.Cast<Window>().Any(dialog => dialog.IsVisible),
                         "quick screenshot changed the selected device or opened a dialog");
                     Require(File.ReadAllLines(snapshotFile + ".screenshots").SequenceEqual(new[] { "UI-D", "UI-D" }),
                         "quick screenshot did not use the clicked serial");
@@ -339,7 +322,7 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
             });
             await Check("first collapse places the tab one third down the right edge", async () =>
             {
-                Equal<FloatingTabPlacement?>(null, settings.FloatingTab);
+                Require(window.Edge.IsVisible && window.IsVisible, "list and tab must coexist from startup");
                 var card = Desktop.Bounds(window);
                 var work = Desktop.WorkArea(window);
                 Desktop.Place(window, work.Left, work.Top + (work.Height - card.Height) / 2);
@@ -422,9 +405,9 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                     AssertSavedTab(side, tabWork);
                     var saved = settings.FloatingTab!;
                     if (side == DockSide.Right)
-                        Equal(Math.Max(tabWork.Top, tabWork.Bottom - (int)Math.Round(171 * tabScale)), saved.Y);
+                        Equal(Math.Max(tabWork.Top, tabWork.Bottom - (int)Math.Round(88 * tabScale)), saved.Y);
                     else
-                        Equal(Math.Max(tabWork.Left, tabWork.Right - (int)Math.Round(149 * tabScale)), saved.X);
+                        Equal(Math.Max(tabWork.Left, tabWork.Right - (int)Math.Round(88 * tabScale)), saved.X);
                     Invoke("ExpandPanel", false); await Layout();
                 }
 
@@ -453,74 +436,149 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                     settings.AutoCollapse = false; settings.ShowFloatingTab = true;
                     await ReleaseCardAtEdge(side);
                     var bounds = AssertTabEdge(side, Desktop.WorkArea(window));
-                    var scale = Desktop.Scale(window);
+                    var scale = Desktop.Scale(window.Edge);
                     Equal(side, settings.Side);
                     var horizontal = side is DockSide.Top or DockSide.Bottom;
                     Equal(horizontal ? Orientation.Horizontal : Orientation.Vertical, Named<StackPanel>("EdgePanel").Orientation);
-                    Require(horizontal ? bounds.Height <= 70 * scale : bounds.Width <= 58 * scale, "native hit area stayed expanded");
+                    Equal((int)Math.Round(30 * scale), horizontal ? bounds.Height : bounds.Width);
+                    Require(!Descendants<TextBlock>(Named<Border>("EdgeSummary")).Any(), "drag handle retained status text");
+                    foreach (var tile in Named<StackPanel>("EdgeDevices").Children.OfType<Button>())
+                    {
+                        if (tile.DataContext is not DeviceRow device) continue;
+                        Equal(device.Serial[^2..], Descendants<TextBlock>(tile).Single().Text);
+                        Equal(model.Theme.ForDevice(device).Tile, tile.Background);
+                    }
                     var arrow = Named<Button>("EdgeArrow");
-                    Require(arrow.ActualWidth >= 32 && arrow.ActualHeight >= 32, "expand control target is smaller than 32 DIP");
-                    Equal(horizontal ? 32d : 36d, arrow.Width); Equal(horizontal ? 36d : 32d, arrow.Height);
-                    var expandLabel = Named<TextBlock>("EdgeExpandLabel");
-                    Equal("展开", expandLabel.Text);
-                    Require(ReferenceEquals(arrow.Content, expandLabel) && expandLabel.IsVisible && expandLabel.ActualWidth > 0,
-                        "dedicated expand control has no visible text label");
-                    Capture(window, "03-edge-" + side.ToString().ToLowerInvariant() + ".png");
+                    foreach (var target in Named<StackPanel>("EdgeDevices").Children.OfType<Button>().Append(arrow))
+                    {
+                        Require(Math.Abs(target.ActualWidth - (horizontal ? 32 : 26)) < 1, "incorrect edge target width");
+                        Require(Math.Abs(target.ActualHeight - (horizontal ? 26 : 32)) < 1, "incorrect edge target height");
+                    }
+                    Equal("展开设备列表", AutomationProperties.GetName(arrow));
+                    var ball = window.Edge.EdgeBall;
+                    Require(ReferenceEquals(arrow.Content, ball) && ball.IsVisible && Math.Abs(ball.ActualWidth - 24) < 1 &&
+                        Math.Abs(ball.ActualHeight - 24) < 1, "missing or distorted expansion ball");
+                    Capture(window.Edge, "03-edge-" + side.ToString().ToLowerInvariant() + ".png");
                     Named<Button>("EdgeArrow").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); await Layout();
-                    Within(bounds, Desktop.Bounds(window));
-                    Require(!Field<bool>(window, "collapsed"), "edge arrow failed to open the covering card");
+                    EqualBounds(bounds, Desktop.Bounds(window.Edge));
+                    Require(window.IsVisible, "edge ball failed to open the device list");
                     Invoke("CollapsePanel"); await Layout();
                     EqualBounds(bounds, AssertTabEdge(side, Desktop.WorkArea(window)));
                 }
             });
-            await Check("arrow hover remains compact beyond the former hover and leave delays", async () =>
+            await Check("idle tab retracts to a ten-DIP status strip and mouse entry restores the same device tiles", async () =>
+            {
+                var strip = Named<UniformGrid>("EdgeStrip");
+                var timed = false;
+                try
+                {
+                    foreach (var side in new[] { DockSide.Right, DockSide.Left, DockSide.Top, DockSide.Bottom })
+                    {
+                        settings.AutoHideEdge = false;
+                        await ReleaseCardAtEdge(side);
+                        var work = Desktop.WorkArea(window);
+                        var normal = AssertTabEdge(side, work);
+                        if (normal.Contains(Desktop.Cursor)) continue;
+                        settings.AutoHideEdge = true;
+                        Invoke("UpdateEdgeTimer");
+                        if (!timed)
+                        {
+                            var start = Stopwatch.StartNew();
+                            await Until(() => strip.IsVisible);
+                            Require(start.ElapsedMilliseconds >= 900, "status strip activated before the idle delay");
+                            timed = true;
+                        }
+                        else Invoke("SetEdgeRetracted", true);
+                        await Layout();
+                        var narrow = AssertTabEdge(side, work);
+                        var horizontal = side is DockSide.Top or DockSide.Bottom;
+                        Equal((int)Math.Round(10 * Desktop.Scale(window.Edge)), horizontal ? narrow.Height : narrow.Width);
+                        Equal(horizontal ? normal.Width : normal.Height, horizontal ? narrow.Width : narrow.Height);
+                        Require(strip.IsVisible && !Named<StackPanel>("EdgePanel").IsVisible, "tiles are still visible");
+                        Require(!Field<DispatcherTimer>(window.Edge, "gazeTimer").IsEnabled, "hidden ball kept polling");
+                        Require(strip.Children.OfType<Border>().Select(tile => tile.Background).SequenceEqual(
+                            model.EdgeDevices.Select(d => model.Theme.ForDevice(d).Strip)),
+                            "hidden strip lost device status colors");
+                        Require(strip.Children.OfType<Border>().Skip(1).All(tile =>
+                            (horizontal ? tile.Margin.Left : tile.Margin.Top) == 4), "strip separators are not four DIP");
+                        Require(strip.Children.OfType<Border>().All(tile => tile.CornerRadius == new CornerRadius(4)),
+                            "strip segments did not retain their corners");
+                        Capture(window.Edge, "03-strip-" + side.ToString().ToLowerInvariant() + ".png");
+                        RaiseMouseEvent(strip, Mouse.MouseEnterEvent);
+                        await Layout();
+                        EqualBounds(normal, AssertTabEdge(side, work));
+                        Require(!strip.IsVisible && Named<StackPanel>("EdgePanel").IsVisible, "hover failed to restore device tiles");
+                    }
+                    Require(timed, "idle timer not exercised");
+                }
+                finally
+                {
+                    settings.AutoHideEdge = false;
+                    Invoke("UpdateEdgeTimer");
+                }
+            });
+            await Check("ball hover remains compact beyond the former hover and leave delays", async () =>
             {
                 var arrow = Named<Button>("EdgeArrow");
-                var before = Desktop.Bounds(window);
+                var before = Desktop.Bounds(window.Edge);
                 RaiseMouseEvent(arrow, Mouse.MouseEnterEvent);
                 await Task.Delay(250);
-                Require(Field<bool>(window, "collapsed"), "arrow hover opened the card after 200ms");
+                Require(!window.IsVisible, "arrow hover opened the card after 200ms");
                 await Task.Delay(500);
-                Require(Field<bool>(window, "collapsed"), "arrow hover opened the card after 600ms");
-                Equal(before.Width, Desktop.Bounds(window).Width); Equal(before.Height, Desktop.Bounds(window).Height);
+                Require(!window.IsVisible, "arrow hover opened the card after 600ms");
+                Equal(before.Width, Desktop.Bounds(window.Edge).Width); Equal(before.Height, Desktop.Bounds(window.Edge).Height);
                 RaiseMouseEvent(arrow, Mouse.MouseLeaveEvent);
+            });
+            await Check("edge tiles show serial suffixes even for identical endings and short IDs", async () =>
+            {
+                Equal("A", new DeviceRow(new("A", "Phone", "device", "USB")).EdgeLabel);
+                await SetSnapshot("ABC78 device usb:1 model:Alpha\nXYZ78 unauthorized usb:2\n192.168.1.3:5555 offline\n",
+                    () => model.Devices.Count == 3 && model.Devices.Any(d => d.Serial == "ABC78"));
+                await Layout();
+                var tiles = Named<StackPanel>("EdgeDevices").Children.OfType<Button>().ToArray();
+                Equal(3, tiles.Length);
+                Equal("78,78,55", string.Join(",", tiles.Select(t => Descendants<TextBlock>(t).Single().Text)));
+                Require(tiles.Select(AutomationProperties.GetAutomationId).Distinct().Count() == 3, "same suffix confused the device targets");
+                Equal(3, tiles.Select(t => t.Background).Distinct().Count());
+                Capture(window.Edge, "03-edge-suffix.png");
+                await SetSnapshot(Initial, () => model.Devices.Count == 4);
             });
             await Check("summary ignores clicks, drags at the system threshold, restores cancellation and supports keyboard docking", async () =>
             {
                 var summary = Named<Border>("EdgeSummary");
                 Require(summary.Focusable, "drag summary is not keyboard focusable");
-                var original = Desktop.Bounds(window); var originalSide = settings.Side;
+                var original = Desktop.Bounds(window.Edge); var originalSide = settings.Side;
                 var originalPlacement = settings.FloatingTab;
                 var store = new SettingsStore(artifactDirectory);
                 var savedPlacement = store.Load().FloatingTab;
                 var screen = summary.PointToScreen(new Point(summary.ActualWidth / 2, summary.ActualHeight / 2));
                 var start = new NativePoint { X = (int)Math.Round(screen.X), Y = (int)Math.Round(screen.Y) };
-                var threshold = SystemParameters.MinimumHorizontalDragDistance * Desktop.Scale(window);
+                var threshold = SystemParameters.MinimumHorizontalDragDistance * Desktop.Scale(window.Edge);
                 var tiny = new NativePoint { X = start.X + Math.Max(0, (int)Math.Ceiling(threshold) - 1), Y = start.Y };
                 var crossed = new NativePoint { X = start.X + (int)Math.Ceiling(threshold) + 2, Y = start.Y };
                 Invoke("BeginSummaryPress", start);
                 Require(summary.IsMouseCaptured, "summary could not capture its own drag");
                 Invoke("FinishPress", false, start);
-                Require(Field<bool>(window, "collapsed"), "stationary summary click opened the panel");
-                EqualBounds(original, Desktop.Bounds(window));
+                Require(!window.IsVisible, "stationary summary click opened the panel");
+                EqualBounds(original, Desktop.Bounds(window.Edge));
                 Invoke("BeginSummaryPress", start);
                 Invoke("UpdateSummaryDrag", tiny);
-                Require(!Field<bool>(window, "draggingEdge"), "sub-threshold jitter started a drag");
-                EqualBounds(original, Desktop.Bounds(window));
+                Require(!Field<bool>(window.Edge, "draggingEdge"), "sub-threshold jitter started a drag");
+                EqualBounds(original, Desktop.Bounds(window.Edge));
                 Invoke("FinishPress", false, tiny);
-                Require(Field<bool>(window, "collapsed"), "tiny summary jitter opened the panel");
-                EqualBounds(original, Desktop.Bounds(window));
+                Require(!window.IsVisible, "tiny summary jitter opened the panel");
+                EqualBounds(original, Desktop.Bounds(window.Edge));
                 Invoke("BeginSummaryPress", start);
                 Invoke("UpdateSummaryDrag", crossed);
-                Require(Field<bool>(window, "draggingEdge"), "crossing the system drag threshold still requires a hold delay");
-                Equal(original.Left + crossed.X - start.X, Desktop.Bounds(window).Left);
-                Equal(original.Top, Desktop.Bounds(window).Top);
-                window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, Key.Escape)
+                Require(Field<bool>(window.Edge, "draggingEdge"), "crossing the system drag threshold still requires a hold delay");
+                Equal(original.Left + crossed.X - start.X, Desktop.Bounds(window.Edge).Left);
+                Equal(original.Top, Desktop.Bounds(window.Edge).Top);
+                window.Edge.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window.Edge)!, Environment.TickCount, Key.Escape)
                     { RoutedEvent = Keyboard.PreviewKeyDownEvent });
                 await Layout();
                 EqualBounds(original, AssertTabEdge(originalSide, Desktop.WorkArea(window))); Equal(originalSide, settings.Side);
                 Equal(originalPlacement, settings.FloatingTab); Equal(savedPlacement, store.Load().FloatingTab);
-                Require(!summary.IsMouseCaptured && !Field<bool>(window, "draggingEdge") && ToolTipService.GetIsEnabled(Named<StackPanel>("EdgePanel")),
+                Require(!summary.IsMouseCaptured && !Field<bool>(window.Edge, "draggingEdge") && ToolTipService.GetIsEnabled(Named<StackPanel>("EdgePanel")),
                     "cancelled drag did not restore capture, tooltip and drag state");
                 var work = Desktop.WorkArea(window);
                 var release = new NativePoint { X = work.Right - 1, Y = work.Top + work.Height / 2 };
@@ -531,12 +589,12 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 AssertSavedTab(DockSide.Right, work);
                 foreach (var (key, side) in new[] { (Key.Left, DockSide.Left), (Key.Up, DockSide.Top), (Key.Right, DockSide.Right), (Key.Down, DockSide.Bottom) })
                 {
-                    summary.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                    summary.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window.Edge)!, Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
                     await Layout();
                     AssertSavedTab(side, work);
                 }
                 Named<Button>("EdgeArrow").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                await Layout(); Require(!Field<bool>(window, "collapsed"), "dedicated expand control did not open the panel");
+                await Layout(); Require(window.IsVisible, "dedicated expand control did not open the panel");
             });
             await Check("edge icons catch up after a stationary summary press or lost capture", async () =>
             {
@@ -563,28 +621,26 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 {
                     settings.AutoCollapse = false; settings.ShowFloatingTab = true;
                     await ReleaseCardAtEdge(DockSide.Right);
-                    Require(Field<bool>(window, "collapsed"), "arrow test did not begin with a compact tag");
-                    var tab = Desktop.Bounds(window);
+                    Require(!window.IsVisible, "arrow test did not begin with a compact tag");
+                    var tab = Desktop.Bounds(window.Edge);
                     settings.AutoCollapse = automatic; settings.AutoCollapseDelaySeconds = seconds;
                     Named<Button>("EdgeArrow").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                    await Layout(); Require(!Field<bool>(window, "collapsed"), "arrow click did not expand card");
-                    var originalTab = Field<NativeRect?>(window, "expandedFromTab");
-                    Require(originalTab is not null, "opening the card lost the original tab rectangle");
-                    EqualBounds(tab, originalTab!.Value);
+                    await Layout(); Require(window.IsVisible, "arrow click did not expand card");
+                    EqualBounds(tab, Desktop.Bounds(window.Edge));
                     var tabPoint = new NativePoint { X = tab.Left + tab.Width / 2, Y = tab.Top + tab.Height / 2 };
                     var outside = OutsidePoint(); var now = Environment.TickCount64; var delay = seconds * 1000L;
                     Invoke("EvaluateAutoCollapse", tabPoint, now);
                     Invoke("EvaluateAutoCollapse", tabPoint, now + 10_000);
-                    Require(!Field<bool>(window, "collapsed"), "unmoved pointer over the old tab allowed collapse");
+                    Require(window.IsVisible, "unmoved pointer over the old tab allowed collapse");
                     Invoke("EvaluateAutoCollapse", outside, now + 10_001);
                     Invoke("EvaluateAutoCollapse", outside, now + 10_000 + delay);
-                    Require(!Field<bool>(window, "collapsed"), "card collapsed before the configured deadline");
+                    Require(window.IsVisible, "card collapsed before the configured deadline");
                     Invoke("EvaluateAutoCollapse", tabPoint, now + 10_001 + delay);
                     Invoke("EvaluateAutoCollapse", outside, now + 10_002 + delay);
                     Invoke("EvaluateAutoCollapse", outside, now + 10_001 + delay * 2);
-                    Require(!Field<bool>(window, "collapsed"), "returning to the old tab did not reset the grace period");
+                    Require(window.IsVisible, "returning to the old tab did not reset the grace period");
                     Invoke("EvaluateAutoCollapse", outside, now + 10_002 + delay * 2);
-                    Equal(automatic, Field<bool>(window, "collapsed"));
+                    Equal(automatic, !window.IsVisible);
                     if (automatic)
                     {
                         await Layout();
@@ -593,7 +649,7 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                     else
                     {
                         Invoke("EvaluateAutoCollapse", outside, now + 1_000_000);
-                        Require(!Field<bool>(window, "collapsed") && !Field<DispatcherTimer>(window, "leaveTimer").IsEnabled,
+                        Require(window.IsVisible && !Field<DispatcherTimer>(window, "leaveTimer").IsEnabled,
                             "disabled auto-collapse still ran its timer");
                     }
                 }
@@ -624,18 +680,18 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 Require(!Field<DispatcherTimer>(window, "leaveTimer").IsEnabled, "floating-tab disable left auto-collapse running");
                 var outside = OutsidePoint(); var now = Environment.TickCount64;
                 Invoke("EvaluateAutoCollapse", outside, now); Invoke("EvaluateAutoCollapse", outside, now + 1_000_000);
-                Require(window.IsVisible && !Field<bool>(window, "collapsed"), "disabled floating tab allowed timed collapse");
+                Require(window.IsVisible, "disabled floating tab allowed timed collapse");
                 RefreshTrayMenuAvailability();
                 var trayFold = TrayItem("收起到屏幕边缘");
                 Equal(false, (bool)trayFold.GetType().GetProperty("Enabled")!.GetValue(trayFold)!);
                 Capture(window, "14-floating-tab-disabled.png");
                 Named<Button>("CloseButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); await Layout();
                 Require(!window.IsVisible && TrayIsVisible(), "close with floating tab disabled did not leave only the tray");
-                InvokeTrayItem("显示设备面板"); await Until(() => window.IsVisible && !Field<bool>(window, "collapsed"));
+                InvokeTrayItem("显示设备面板"); await Until(() => window.IsVisible);
                 Require(!settings.ShowFloatingTab && toggle.ToggleState == ToggleState.Off, "tray reopening changed the floating-tab preference");
                 window.Close(); await Layout();
                 Require(!window.IsVisible && TrayIsVisible(), "OS close with floating tab disabled exited or left a panel");
-                InvokeTrayItem("显示设备面板"); await Until(() => window.IsVisible && !Field<bool>(window, "collapsed"));
+                InvokeTrayItem("显示设备面板"); await Until(() => window.IsVisible);
                 toggle.Toggle(); await Layout();
                 Require(settings.ShowFloatingTab && new SettingsStore(artifactDirectory).Load().ShowFloatingTab, "floating-tab enable was not saved");
                 Equal(ToggleState.On, toggle.ToggleState); Require(indicator.IsVisible, "enabled indicator did not return");
@@ -646,11 +702,11 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 Capture(window, "13-floating-tab-enabled.png");
                 Named<Button>("CloseButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); await Layout();
                 EqualBounds(originalTab, AssertTabEdge(DockSide.Right, Desktop.WorkArea(window)));
-                InvokeTrayItem("显示设备面板"); await Until(() => window.IsVisible && !Field<bool>(window, "collapsed"));
+                InvokeTrayItem("显示设备面板"); await Until(() => window.IsVisible);
                 window.Close(); await Layout();
                 EqualBounds(originalTab, AssertTabEdge(DockSide.Right, Desktop.WorkArea(window)));
                 Equal(originalPlacement, new SettingsStore(artifactDirectory).Load().FloatingTab);
-                InvokeTrayItem("显示设备面板"); await Until(() => window.IsVisible && !Field<bool>(window, "collapsed"));
+                InvokeTrayItem("显示设备面板"); await Until(() => window.IsVisible);
                 settings.AutoCollapse = false; settings.AutoCollapseDelaySeconds = 2; Invoke("UpdateView");
             });
             await Check("centered and tangential edge drags preserve the card and suspend the leave timer", async () =>
@@ -661,12 +717,12 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 var bounds = Desktop.Bounds(window); var work = Desktop.WorkArea(window);
                 Desktop.Place(window, work.Left + (work.Width - bounds.Width) / 2, work.Top + (work.Height - bounds.Height) / 2);
                 await Layout(); Invoke("FinishTitleDrag", bounds); await Layout();
-                Require(!Field<bool>(window, "collapsed"), "centered drag release collapsed card");
-                Equal(DockSide.None, settings.Side); Within(Desktop.Bounds(window), Desktop.WorkArea(window));
+                Require(window.IsVisible, "centered drag release collapsed card");
+                Equal(settings.FloatingTab!.Side, settings.Side); Within(Desktop.Bounds(window), Desktop.WorkArea(window));
                 Equal(originalPlacement, settings.FloatingTab);
                 Equal(originalPlacement, new SettingsStore(artifactDirectory).Load().FloatingTab);
                 RaiseMouseEvent(window, Mouse.MouseLeaveEvent); RaiseDeactivated(); await Task.Delay(750);
-                Require(!Field<bool>(window, "collapsed"), "centered card collapsed before its leave grace");
+                Require(window.IsVisible, "centered card collapsed before its leave grace");
                 bounds = Desktop.Bounds(window);
                 Desktop.Place(window, work.Left + (work.Width - bounds.Width) / 2, work.Top); await Layout();
                 var edgeStart = Desktop.Bounds(window);
@@ -677,11 +733,11 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 {
                     var now = Environment.TickCount64; var outside = OutsidePoint();
                     Invoke("EvaluateAutoCollapse", outside, now); Invoke("EvaluateAutoCollapse", outside, now + 10_000);
-                    Require(!Field<bool>(window, "collapsed"), "active title drag allowed auto collapse");
+                    Require(window.IsVisible, "active title drag allowed auto collapse");
                 }
                 finally { typeof(MainWindow).GetField("titleDragging", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, false); }
                 Invoke("FinishTitleDrag", edgeStart); await Layout();
-                Require(!Field<bool>(window, "collapsed"), "moving along an existing edge collapsed the card");
+                Require(window.IsVisible, "moving along an existing edge collapsed the card");
                 Equal(edgeStart.Top, Desktop.Bounds(window).Top);
                 await VerifyActualLeaveTimerTick();
                 Invoke("CollapsePanel"); await Layout();
@@ -698,45 +754,42 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                     .Single(item => item.DataContext is DeviceRow row && row.Serial == serial);
                 var button = EdgeButton("UI-D");
                 RaiseMouseEvent(button, Mouse.MouseEnterEvent); await Task.Delay(250);
-                Require(Field<bool>(window, "collapsed"), "device hover opened the main panel");
+                Require(!window.IsVisible, "device hover opened the main panel");
                 button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); await Layout();
-                Require(!Field<bool>(window, "collapsed") && Named<StackPanel>("DetailPanel").IsVisible, "edge click did not open the action panel");
-                Require(!window.OwnedWindows.Cast<Window>().Any(item => item.IsVisible), "edge click created a second surface");
-                Equal("UI-D", model.Selected?.Serial);
-                Equal("UI-D", Named<ComboBox>("DeviceSwitcher").SelectedValue as string);
-                Within(Desktop.Bounds(window), Desktop.WorkArea(window));
-                var heading = Named<TextBlock>("DeviceActionsHeading");
-                var picker = Named<ComboBox>("DeviceSwitcher");
-                Require(ReferenceEquals(heading.Parent, picker.Parent), "device picker is not on the action heading row");
-                var actions = Named<UniformGrid>("Actions").Children.OfType<Button>().ToArray();
-                Require(actions.Length == 6 && actions.All(action => action.ActualHeight is >= 44 and <= 62),
-                    "compact action panel does not contain six smaller buttons");
-                Require(Named<ScrollViewer>("ContentScroll").ScrollableHeight < 1, "the six compact actions do not fit the panel");
-                Capture(window, "15-edge-selected-device.png");
-                await InspectDialog(() => ClickAction("info"), async dialog =>
+                var panel = Panel("UI-D");
+                Require(!window.IsVisible && window.Edge.IsVisible && panel.IsVisible && Panel("UI-C").IsVisible, "edge did not stay independent");
+                Require(Descendants<System.Windows.Shapes.Ellipse>(EdgeButton("UI-D")).Any(), "open panel marker missing");
+                Within(Desktop.Bounds(panel), Desktop.WorkArea(panel));
+                Require(panel.Actions.Children.OfType<Button>().All(action => action.ActualHeight is >= 44 and <= 62),
+                    "unexpected button height");
+                Require(Descendants<ScrollViewer>(panel).First().ScrollableHeight < 1, "six actions do not fit");
+                Capture(panel, "15-edge-selected-device.png");
+                Capture(window.Edge, "15-active-tab.png");
+                await InspectDialog(() => ClickAction("info", "UI-D"), async dialog =>
                 {
-                    Require(ReferenceEquals(dialog.Owner, window), "device action dialog has the wrong owner");
-                    Require(Output(dialog).Text.Contains("UI Fixture Phone UI-D", StringComparison.Ordinal), "edge selection sent the wrong serial to ADB");
+                    Require(Output(dialog).Text.Contains("UI Fixture Phone UI-D", StringComparison.Ordinal), "wrong serial");
                     await Task.CompletedTask;
                 });
-
+                Panel("UI-C").Close();
+                panel.Close();
+                await Layout();
                 Invoke("CollapsePanel"); await Layout();
                 await InspectDialog(() => EdgeButton("UI-A").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)), async dialog =>
                 {
                     Require(Output(dialog).Text.Contains("UI-A"), "unavailable device guidance has the wrong target");
-                    Require(model.Selected is null && Named<StackPanel>("ListPanel").IsVisible, "unavailable icon selected live actions");
+                    Require(!window.HasPanel("UI-A") && window.Edge.IsVisible, "unavailable icon selected live actions");
                     await Task.CompletedTask;
                 });
                 Invoke("CollapsePanel"); await Layout();
                 Named<Button>("EdgeArrow").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); await Layout();
-                Require(!Field<bool>(window, "collapsed") && model.Selected is null && Named<StackPanel>("ListPanel").IsVisible,
+                Require(window.IsVisible && !application.Windows.OfType<DevicePanelWindow>().Any() && Named<StackPanel>("ListPanel").IsVisible,
                     "the general Expand button did not open all devices");
             });
-            await Check("device remarks persist by serial and label the edge device", async () =>
+            await Check("device remarks persist without replacing the serial suffix", async () =>
             {
                 async Task SaveRemark(string text, Action? open = null)
                 {
-                    await InspectDialog(open ?? (() => Named<Button>("AliasButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent))), async dialog =>
+                    await InspectDialog(open ?? (() => Panel("UI-C").AliasButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent))), async dialog =>
                     {
                         var input = Descendants<TextBox>(dialog).Single(control => AutomationProperties.GetAutomationId(control) == "DeviceAliasInput");
                         var save = Descendants<Button>(dialog).Single(control => AutomationProperties.GetAutomationId(control) == "SaveDeviceAliasButton");
@@ -749,20 +802,20 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
 
                 Invoke("OpenDevice", model.Devices.Single(row => row.Serial == "UI-C"));
                 await SaveRemark(" 测试机 ");
-                Equal("测试机", model.Selected?.Name);
-                var picker = Named<ComboBox>("DeviceSwitcher");
-                Equal("测试机", PickerOptions(picker).Single(option => option.Serial == "UI-C").Name);
+                Equal("测试机", Panel("UI-C").Row.Name);
+                Equal("测试机", Panel("UI-C").Row.Name);
                 Equal("测试机", new SettingsStore(artifactDirectory).Load().DeviceAliases["UI-C"]);
                 Invoke("CollapsePanel"); await Layout();
                 var edge = Named<StackPanel>("EdgeDevices").Children.OfType<Button>()
                     .Single(item => item.DataContext is DeviceRow { Serial: "UI-C" });
-                Equal("测", Descendants<TextBlock>(edge).Single(label => AutomationProperties.GetAutomationId(label) == "EdgeDeviceLabel").Text);
+                Require(AutomationProperties.GetName(edge).Contains("测试机"), "tooltip lost device alias");
+                Equal("-C", Descendants<TextBlock>(edge).Single(label => AutomationProperties.GetAutomationId(label) == "EdgeDeviceLabel").Text);
                 edge.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); await Layout();
-                Equal("UI-C", model.Selected?.Serial);
+                Equal("UI-C", Panel("UI-C").Row.Serial);
                 await SaveRemark(" ");
-                Equal("Fixture One", model.Selected?.Name);
+                Equal("Fixture One", Panel("UI-C").Row.Name);
                 Require(!new SettingsStore(artifactDirectory).Load().DeviceAliases.ContainsKey("UI-C"), "cleared remark remained on disk");
-                Invoke("BackClick", window, new RoutedEventArgs()); await Layout();
+                Panel("UI-C").Close(); window.ShowFromTray(); await Layout();
 
                 var unavailable = Descendants<Button>(Named<ItemsControl>("DeviceList")).Single(item =>
                     item.DataContext is DeviceRow { Serial: "UI-A" } && AutomationProperties.GetAutomationId(item) == "DeviceRowButton");
@@ -792,8 +845,8 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 await Layout();
                 Require(Field<int>(window, "interactionDepth") > 0, "context menu did not pause interaction");
                 Invoke("EvaluateAutoCollapse", outside, beforeMenu + 10_000);
-                Require(!Field<bool>(window, "collapsed"), "an open menu allowed timed collapse");
-                Invoke("CollapsePanel"); Require(!Field<bool>(window, "collapsed"), "menu allowed a collapse");
+                Require(window.IsVisible, "an open menu allowed timed collapse");
+                Invoke("CollapsePanel"); Require(window.IsVisible, "menu allowed a collapse");
                 var closedAt = Environment.TickCount64;
                 menu.IsOpen = false; await Until(() => Field<int>(window, "interactionDepth") == 0); await Layout();
                 Equal(0, Field<int>(window, "interactionDepth"));
@@ -834,7 +887,7 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                         && ((FrameworkElement)body.Content).ActualWidth <= body.ViewportWidth + 1, "settings body is clipped horizontally");
                     var now = Environment.TickCount64; var outside = OutsidePoint();
                     Invoke("EvaluateAutoCollapse", outside, now); Invoke("EvaluateAutoCollapse", outside, now + 10_000);
-                    Require(!Field<bool>(window, "collapsed"), "modal settings allowed timed collapse");
+                    Require(window.IsVisible, "modal settings allowed timed collapse");
                     Capture(dialog, "04-settings.png");
                     closedAt = Environment.TickCount64;
                 });
@@ -854,7 +907,7 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                     }
                     controls.Delay.Text = "not-a-number";
                     ToggleProvider(controls.Enabled).Toggle();
-                    Require(!controls.Delay.IsEnabled, "disabled auto-collapse still permits editing its delay");
+                    Require(controls.Delay.IsEnabled, "independent panels still need the delay"); controls.Delay.Text = "2";
                     controls.Save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     await Task.CompletedTask;
                 });
@@ -865,7 +918,7 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 await InspectDialog(() => Invoke("OpenSettings", window, new RoutedEventArgs()), async dialog =>
                 {
                     var controls = AutoCollapseControls(dialog);
-                    Require(controls.Enabled.IsChecked != true && !controls.Delay.IsEnabled, "saved disabled preference was not restored");
+                    Require(controls.Enabled.IsChecked != true && controls.Delay.IsEnabled, "saved disabled preference was not restored");
                     Equal("2", controls.Delay.Text);
                     ToggleProvider(controls.Enabled).Toggle(); controls.Delay.Text = "3";
                     ToggleProvider(controls.Enabled).Toggle();
@@ -883,6 +936,154 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 Require(saved.AutoCollapse && saved.AutoCollapseDelaySeconds == 2, "auto-collapse enable and delay were not restored through settings controls");
                 Require(Field<DispatcherTimer>(window, "leaveTimer").IsEnabled && ReferenceEquals(service, Field<object>(window, "adb")), "saved auto-collapse preference did not take effect immediately");
             });
+            await Check("edge icon and idle strip preferences are independent, persisted and cancelable", async () =>
+            {
+                async Task Edit(bool hide, bool icons, bool save)
+                {
+                    await InspectDialog(() => Invoke("OpenSettings", window, new RoutedEventArgs()), async dialog =>
+                    {
+                        var strip = Descendants<CheckBox>(dialog).Single(c => AutomationProperties.GetAutomationId(c) == "AutoHideEdgeCheckBox");
+                        var phone = Descendants<RadioButton>(dialog).Single(c => AutomationProperties.GetAutomationId(c) == "EdgeIconOption");
+                        var text = Descendants<RadioButton>(dialog).Single(c => AutomationProperties.GetAutomationId(c) == "EdgeTextOption");
+                        Equal(settings.AutoHideEdge, strip.IsChecked == true);
+                        Equal(settings.ShowEdgeIcons, phone.IsChecked == true);
+                        strip.IsChecked = hide;
+                        (icons ? phone : text).IsChecked = true;
+                        Equal(!icons, text.IsChecked == true);
+                        await Layout();
+                        var train = Descendants<RadioButton>(dialog).Single(c => AutomationProperties.GetAutomationId(c) == "DockThemeTrain");
+                        Equal(!icons, Descendants<TextBlock>(train).Single(t => t.Text == "78").IsVisible);
+                        if (hide && icons) Capture(dialog, "04-edge-options.png");
+                        if (save) AutoCollapseControls(dialog).Save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    });
+                    await Layout();
+                }
+                await Edit(true, true, false);
+                Require(!settings.AutoHideEdge && !settings.ShowEdgeIcons, "cancel changed edge options");
+                await Edit(false, true, true);
+                var persisted = new SettingsStore(artifactDirectory).Load();
+                Require(!persisted.AutoHideEdge && persisted.ShowEdgeIcons, "icon mode was not persisted");
+                Invoke("CollapsePanel"); await Layout();
+                var tiles = Named<StackPanel>("EdgeDevices");
+                Require(Descendants<VectorPath>(tiles).Any() && !Descendants<TextBlock>(tiles).Any(), "phone icons did not replace serial labels");
+                Require(!Field<DispatcherTimer>(window.Edge, "edgeTimer").IsEnabled, "disabled idle strip still scheduled");
+                Capture(window.Edge, "04-edge-icons.png");
+                Invoke("ExpandPanel", false); await Layout();
+                await Edit(true, true, true);
+                persisted = new SettingsStore(artifactDirectory).Load();
+                Require(persisted.AutoHideEdge && persisted.ShowEdgeIcons, "enabling the strip lost icon mode");
+                await Edit(false, false, true);
+                Require(!settings.AutoHideEdge && !settings.ShowEdgeIcons, "failed to restore text mode");
+            });
+            await Check("all seven dock themes refresh open panels, follow the cursor, persist on save and ignore canceled changes", async () =>
+            {
+                settings.AutoCollapse = false;
+                await ReleaseCardAtEdge(DockSide.Bottom);
+                Invoke("ExpandPanel", false); await Layout();
+                var panel = OpenPanel("UI-C");
+                var ball = window.Edge.EdgeBall;
+                var timer = Field<DispatcherTimer>(window.Edge, "gazeTimer");
+                Require(timer.IsEnabled && ball.IsVisible, "visible ball was not tracking");
+                Equal(DockSkin.Pixel, ball.Skin);
+                async Task Choose(DockSkin skin, bool save)
+                {
+                    await InspectDialog(() => Invoke("OpenSettings", window, new RoutedEventArgs()), async dialog =>
+                    {
+                        var choices = Descendants<RadioButton>(dialog)
+                            .Where(r => AutomationProperties.GetAutomationId(r).StartsWith("DockTheme")).ToArray();
+                        Equal(7, choices.Length);
+                        Require(choices.All(choice => Descendants<DockTile>(choice).Count() >= 3), "missing device previews");
+                        Equal("DockTheme" + ball.Skin, AutomationProperties.GetAutomationId(choices.Single(r => r.IsChecked == true)));
+                        choices.Single(r => AutomationProperties.GetAutomationId(r) == "DockTheme" + skin).IsChecked = true;
+                        await Layout();
+                        if (skin == DockSkin.Train) Capture(dialog, "04-ball-skins.png");
+                        if (save) AutoCollapseControls(dialog).Save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    });
+                    await Layout();
+                }
+                await Choose(DockSkin.Peach, false);
+                Equal(DockSkin.Pixel, ball.Skin);
+                var bounds = Desktop.Bounds(window.Edge);
+                foreach (var skin in Enum.GetValues<DockSkin>().Skip(1).Append(DockSkin.Pixel))
+                {
+                    await Choose(skin, true);
+                    Equal(skin, new SettingsStore(artifactDirectory).Load().Skin);
+                    Equal(skin, ball.Skin);
+                    EqualBounds(bounds, Desktop.Bounds(window.Edge));
+                    var theme = DockTheme.For(skin);
+                    Equal(theme.Rail, window.Edge.Frame.Background);
+                    Equal(theme.Surface, window.Frame.Background);
+                    Equal(theme.Surface, ((Border)panel.Content).Background);
+                    Require(ReferenceEquals(panel, Panel("UI-C")), "switch replaced an open panel");
+                    var tiles = window.Edge.EdgeDevices.Children.OfType<Button>().ToArray();
+                    foreach (var tile in tiles)
+                    {
+                        Equal(theme.ForDevice((DeviceRow)tile.DataContext).Tile, tile.Background);
+                        Equal(skin, Descendants<DockTile>(tile).Single().Skin);
+                    }
+                    Require(window.Edge.EdgeStrip.Children.OfType<Border>().Select(b => b.Background)
+                        .SequenceEqual(model.EdgeDevices.Select(d => theme.ForDevice(d).Strip)), "strip retained old theme");
+                    Capture(panel, $"04-panel-{skin}.png");
+                    Capture(window, $"04-list-{skin}.png");
+                    Vector Direction()
+                    {
+                        if (skin is DockSkin.Submarine or DockSkin.Space)
+                        {
+                            var angle = (skin == DockSkin.Submarine ? ball.BeamAngle : ball.RadarAngle).Angle * Math.PI / 180;
+                            return new Vector(Math.Cos(angle), Math.Sin(angle));
+                        }
+                        var motion = skin switch
+                        {
+                            DockSkin.Grape => ball.PupilMotion,
+                            DockSkin.Peach => ball.PeachMotion,
+                            DockSkin.Train => ball.SmokeFar,
+                            DockSkin.Caterpillar => ball.BugEyes,
+                            _ => ball.LedMotion
+                        };
+                        return new Vector(motion.X, motion.Y);
+                    }
+                    ball.LookAt(new Point(-1200, -800));
+                    Require(Direction().X < 0 && Direction().Y < 0, "upper-left gaze missing");
+                    Capture(window.Edge, $"04-ball-{skin}.png");
+                    ball.LookAt(new Point(1400, 900));
+                    Require(Direction().X > 0 && Direction().Y > 0, "lower-right gaze missing");
+                    ball.LookAt(new Point(ball.ActualWidth / 2, ball.ActualHeight / 2));
+                    if (skin is not (DockSkin.Submarine or DockSkin.Space)) Equal(new Vector(), Direction());
+                    var cursor = Desktop.Cursor;
+                    var local = ball.PointFromScreen(new Point(cursor.X, cursor.Y));
+                    var delta = local.X - ball.ActualWidth / 2;
+                    if (Math.Abs(delta) > 1)
+                        await Until(() => Direction().X * delta > 0 || !cursor.Equals(Desktop.Cursor));
+                    if (theme.Linked)
+                    {
+                        var original = settings.FloatingTab!;
+                        var work = Desktop.WorkArea(window);
+                        foreach (var side in new[] { DockSide.Left, DockSide.Right, DockSide.Top, DockSide.Bottom })
+                        {
+                            window.Edge.DockAt(new FloatingTabPlacement(side, work.Left + 70, work.Top + 70));
+                            await Layout();
+                            var center = new Point(ball.ActualWidth / 2, ball.ActualHeight / 2);
+                            var screen = ball.PointToScreen(center);
+                            var target = new Vector(-600, -420);
+                            ball.LookAt(ball.PointFromScreen(screen + target));
+                            var actual = ball.PointToScreen(center + 100 * Direction()) - screen;
+                            Require(Math.Abs(Vector.AngleBetween(target, actual)) < 2, $"wrong direction for {skin} on {side}");
+                            if (side == DockSide.Right) Capture(window.Edge, $"04-vertical-{skin}.png");
+                        }
+                        window.Edge.DockAt(original);
+                        await Layout();
+                        settings.ShowEdgeIcons = true;
+                        window.Edge.Refresh();
+                        await Layout();
+                        Require(Descendants<VectorPath>(window.Edge.EdgeDevices).Count() == tiles.Length, "theme lost icon mode");
+                        Capture(window.Edge, $"04-icons-{skin}.png");
+                        settings.ShowEdgeIcons = false;
+                        window.Edge.Refresh();
+                        await Layout();
+                    }
+                }
+                panel.Close();
+            });
             await Check("overflow counts, stable edge order and hidden-device aggregate", async () =>
             {
                 await SetSnapshot(SixDevices(), () => model.Devices.Count == 6 && model.OnlineCount == "6");
@@ -890,21 +1091,27 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 var original = string.Join(',', model.EdgeDevices.Select(row => row.Serial));
                 var overflow = Named<StackPanel>("EdgeDevices").Children.OfType<Button>().Last();
                 Require(overflow.Content is string label && label.StartsWith('+'), "overflow entry missing");
+                Equal(model.Theme.Online.Tile, overflow.Background);
                 await SetSnapshot(SixDevices(lastOffline: true), () => model.OnlineCount == "5");
                 await Layout(); Equal(original, string.Join(',', model.EdgeDevices.Select(row => row.Serial)));
                 overflow = Named<StackPanel>("EdgeDevices").Children.OfType<Button>().Last();
-                Equal(Palette.Amber, overflow.Foreground); Equal("/6", model.TotalCount);
-                Capture(window, "05-overflow-unavailable.png");
+                Equal(model.Theme.Offline.Tile, overflow.Background); Equal("/6", model.TotalCount);
+                Capture(window.Edge, "05-overflow-unavailable.png");
             });
-            await Check("disconnect clears selected device and disables actions", async () =>
+            await Check("disconnect leaves only its own panel offline and reconnect does not replay", async () =>
             {
-                Invoke("OpenDevice", model.Devices.Single(row => row.Serial == "UI-1"));
-                await Layout(); Equal("UI-1", Named<ComboBox>("DeviceSwitcher").SelectedValue as string);
+                var one = OpenPanel("UI-1");
+                var two = OpenPanel("UI-2");
                 await SetSnapshot(SixDevices(firstOffline: true), () => model.Devices.Single(row => row.Serial == "UI-1").Device.State == "offline");
-                Require(model.Selected is null, "disconnected selection survived");
-                Require(!Named<UniformGrid>("Actions").IsEnabled, "unavailable target retained actions");
-                var picker = Named<ComboBox>("DeviceSwitcher");
-                Require(picker.SelectedValue is null && PickerOptions(picker).All(option => option.Serial != "UI-1"), "full picker retained its disconnected target");
+                Require(one.IsVisible && !one.Actions.IsEnabled && two.Actions.IsEnabled, "incorrect panel availability");
+                Capture(one, "05-offline-panel.png");
+                await SetSnapshot(SixDevices(), () => one.Actions.IsEnabled);
+                Require(ReferenceEquals(one, Panel("UI-1")) && one.Feedback.Text.Contains("重新连接"), "online panel not restored");
+                settings.KeepOfflinePanels = false;
+                await SetSnapshot(SixDevices(firstOffline: true), () => !one.IsVisible);
+                Require(two.IsVisible, "disconnect incorrectly closed other panel");
+                settings.KeepOfflinePanels = true;
+                two.Close();
             });
             await Check("listener distinguishes empty, failure and recovery", async () =>
             {
@@ -961,16 +1168,145 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
                 });
                 await Until(() => monitor?.IsCompleted == true);
             });
-            await Check("key panel exposes only four permitted commands", async () =>
+            await Check("command editor runs a preset and persists a named custom command", async () =>
             {
-                await InspectDialog(() => ClickAction("keys"), async dialog =>
+                await InspectDialog(() => ClickAction("commands"), async dialog =>
                 {
-                    Require(dialog is KeysWindow, "incorrect action dialog");
-                    var commands = Descendants<Button>(dialog).Select(button => button.Content?.ToString()).ToArray();
-                    foreach (var command in new[] { "Home", "返回", "最近任务", "亮屏" }) Require(commands.Contains(command), "missing key " + command);
-                    Require(!commands.Any(command => command?.Contains("重启") == true || command?.Contains("关机") == true), "power command exposed");
-                    await Task.CompletedTask;
+                    var panel = (CommandsWindow)dialog;
+                    Require(panel.Presets.Items.Count == 200 && panel.Custom.Items.Count == 0, "incorrect command lists");
+                    panel.RunButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    await Until(() => panel.Output.Text.Contains("UI Fixture Phone UI-2"));
+                    panel.SearchInput.Text = "不存在的命令";
+                    Require(panel.Presets.Items.IsEmpty && panel.CommandInput.Text.Length == 0, "empty filter left a command to run");
+                    panel.SearchInput.Text = "打开系统设置";
+                    Equal(1, panel.Presets.Items.Count);
+                    Equal("shell am start -a android.settings.SETTINGS", panel.CommandInput.Text);
+                    panel.RunButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    await Until(() => panel.Output.Text.Contains("Settings opened on UI-2"));
+                    panel.SearchInput.Clear();
+                    Equal("打开系统设置", ((AdbCommand)panel.Presets.Items[0]).Name);
+                    Equal("设备型号", ((AdbCommand)panel.Presets.Items[1]).Name);
+                    Equal("打开系统设置", new SettingsStore(artifactDirectory).Load().RecentPresetNames.First());
+                    await Layout();
+                    Capture(dialog, "09-commands.png");
+                    panel.CategoryInput.SelectedItem = "指定应用";
+                    Equal(21, panel.Presets.Items.Count);
+                    panel.SearchInput.Text = "PM PATH";
+                    Equal(1, panel.Presets.Items.Count);
+                    Require(panel.PackageEditor.IsVisible, "Missing package field");
+                    panel.PackageInput.Text = "com.example.app; id";
+                    panel.RunButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Require(panel.Status.Text.Contains("有效的应用包名"), "Invalid package accepted");
+                    panel.PackageInput.Text = "com.example.missing";
+                    panel.RunButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    await Until(() => panel.Status.Text.Contains("执行失败"));
+                    Equal("打开系统设置", new SettingsStore(artifactDirectory).Load().RecentPresetNames.First());
+                    panel.PackageInput.Text = "com.example.app";
+                    Equal("shell pm path com.example.app", panel.CommandInput.Text);
+                    panel.RunButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    await Until(() => panel.Output.Text.Contains("base.apk on UI-2"));
+                    panel.SearchInput.Clear();
+                    Equal("APK 安装路径", ((AdbCommand)panel.Presets.Items[0]).Name);
+                    await Layout();
+                    Capture(dialog, "09-app-commands.png");
+                    panel.CategoryInput.SelectedIndex = 0;
+                    panel.Presets.SelectedIndex = 1;
+                    Equal("打开系统设置", panel.NameInput.Text);
+                    Require(!panel.PackageEditor.IsVisible, "Package field remained on generic commands");
+                    panel.NameInput.Text = "自定义查询";
+                    panel.CommandInput.Text = "adb shell wm size";
+                    panel.SaveButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Equal(1, panel.Custom.Items.Count);
+                    panel.CommandInput.Text = "shell wm density";
+                    panel.SaveButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Equal("shell wm density", CommandLibrary.Read(Path.Combine(artifactDirectory, "commands.json")).Single().Command);
+                    await Layout();
+                    Capture(dialog, "09-custom-commands.png");
                 });
+                await InspectDialog(() => ClickAction("commands"), dialog =>
+                {
+                    Equal(1, ((CommandsWindow)dialog).Custom.Items.Count);
+                    Equal("APK 安装路径", ((AdbCommand)((CommandsWindow)dialog).Presets.Items[0]).Name);
+                    Equal("打开系统设置", ((AdbCommand)((CommandsWindow)dialog).Presets.Items[1]).Name);
+                    Equal("", ((CommandsWindow)dialog).PackageInput.Text);
+                    return Task.CompletedTask;
+                });
+            });
+            await Check("independent editors merge changes without overwriting each other's commands", async () =>
+            {
+                var first = OpenPanel("UI-1");
+                var second = OpenPanel("UI-2");
+                ClickAction("commands", first.Serial);
+                ClickAction("commands", second.Serial);
+                await Layout();
+                var editors = application.Windows.OfType<CommandsWindow>().ToArray();
+                Equal(2, editors.Length);
+                foreach (var editor in editors)
+                {
+                    Descendants<Button>(editor).Single(button => Equals(button.Content, "＋ 新建"))
+                        .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    editor.NameInput.Text = editor.DeviceText.Text;
+                    editor.CommandInput.Text = "shell wm size";
+                    editor.SaveButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Require(editor.Status.Text.Contains("已保存"), editor.Status.Text);
+                }
+                var saved = CommandLibrary.Read(Path.Combine(artifactDirectory, "commands.json"));
+                Equal(3, saved.Count);
+                Require(editors.All(editor => saved.Any(item => item.Name == editor.DeviceText.Text)), "one window lost writes");
+                foreach (var editor in editors) editor.Close();
+                first.Close();
+            });
+            await Check("automatic close leaves sibling panels, tools and the tab available", async () =>
+            {
+                var first = OpenPanel("UI-1");
+                var second = OpenPanel("UI-2");
+                ClickAction("commands", first.Serial);
+                var toolWindow = application.Windows.OfType<CommandsWindow>().Single();
+                var work = Desktop.WorkArea(first);
+                var cursor = Desktop.Cursor;
+                var bounds = Desktop.Bounds(first);
+                Desktop.Place(first, cursor.X < work.Left + work.Width / 2 ? work.Right - bounds.Width : work.Left, work.Top);
+                await Layout();
+                first.AutoButton.IsChecked = true;
+                first.AutoButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                await Until(() => !first.IsVisible);
+                Require(second.IsVisible && toolWindow.IsVisible && window.Edge.IsVisible, "independent window closed unexpectedly");
+                toolWindow.Close();
+                var restored = OpenPanel("UI-1");
+                Require(restored.AutoButton.IsChecked == true, "auto collapse preference not saved");
+                restored.Close();
+            });
+            await Check("manual recording stop sends Ctrl+C and saves the original device MP4", async () =>
+            {
+                var row = Panel("UI-2").Row;
+                ClickAction("screenshot");
+                var menu = Panel("UI-2").CaptureButton.ContextMenu!;
+                await Until(() => menu.IsOpen);
+                var choices = menu.Items.OfType<MenuItem>().ToArray();
+                Equal(3, choices.Length);
+                var start = choices.Single(item => item.Header.ToString()!.StartsWith("开始录屏"));
+                menu.IsOpen = false;
+                start.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await Until(() => File.Exists(snapshotFile + ".record"));
+                Require(File.ReadAllText(snapshotFile + ".record").StartsWith(row.Serial + " "), "recording targeted a different device");
+                Require(Panel("UI-2").CaptureLabel.Text.Contains("停止"), "stop button not shown");
+                var other = OpenPanel("UI-1");
+                other.AutoButton.IsChecked = false;
+                other.AutoButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Equal("截图 / 录屏", other.CaptureLabel.Text);
+                Panel("UI-2").Close();
+                await Layout();
+                Require(File.Exists(snapshotFile + ".record"), "closing device panel canceled recording");
+                var reopened = OpenPanel("UI-2");
+                Require(reopened.CaptureLabel.Text.Contains("停止"), "reopening lost stop action");
+                other.Close();
+                ClickAction("screenshot");
+                await Until(() => Panel("UI-2").CaptureLabel.Text == "截图 / 录屏");
+                var path = Directory.GetFiles(settings.ScreenshotDirectory, "*.mp4").Single();
+                Require(File.ReadAllBytes(path).AsSpan(4, 4).SequenceEqual("ftyp"u8), "video was not saved");
+                Require(!File.Exists(snapshotFile + ".record"), "remote file was not removed");
+                Equal("打开视频", Named<Button>("OpenLatestScreenshotButton").Content as string);
+                Equal("截图 / 录屏", Panel("UI-2").CaptureLabel.Text);
             });
             await Check("Logcat regex semantics refilter retained raw lines and keep retention bounded", async () =>
             {
@@ -1254,7 +1590,7 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
             exitRequestSent = request.Set();
         };
         dialog.Closed += (_, _) => { timeout.Stop(); exitDialogClosed = true; };
-        Invoke("ShowOwned", dialog);
+        Invoke("ShowTool", dialog, "", "settings");
     }
 
     private void OnExit(object? sender, ExitEventArgs e)
@@ -1444,10 +1780,10 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
             var away = candidates.First(candidate => !candidate.Contains(cursor));
             Desktop.Place(window, away.Left, away.Top); await Layout();
             Invoke("FinishTitleDrag", Desktop.Bounds(window)); Invoke("UpdateView");
-            Require(!Field<bool>(window, "collapsed") && Field<DispatcherTimer>(window, "leaveTimer").IsEnabled,
+            Require(window.IsVisible && Field<DispatcherTimer>(window, "leaveTimer").IsEnabled,
                 "real timer test started already collapsed or disabled");
             var watch = Stopwatch.StartNew();
-            await Until(() => Field<bool>(window, "collapsed"));
+            await Until(() => !window.IsVisible);
             Require(watch.Elapsed >= TimeSpan.FromMilliseconds(900), "real timer collapsed before the configured one-second delay");
             Console.WriteLine($"INFO Real DispatcherTimer collapsed after {watch.Elapsed.TotalSeconds:0.00}s without moving the system cursor");
         }
@@ -1468,9 +1804,9 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
         var delay = settings.AutoCollapseDelaySeconds * 1000L;
         Invoke("EvaluateAutoCollapse", outside, since);
         Invoke("EvaluateAutoCollapse", outside, since + delay - 1);
-        Require(!Field<bool>(window, "collapsed"), "interaction closure did not grant the full configured grace");
+        Require(window.IsVisible, "interaction closure did not grant the full configured grace");
         Invoke("EvaluateAutoCollapse", outside, since + delay);
-        Require(Field<bool>(window, "collapsed"), "auto collapse did not resume after interaction closure");
+        Require(!window.IsVisible, "auto collapse did not resume after interaction closure");
     }
     private static IToggleProvider ToggleProvider(ToggleButton control)
     {
@@ -1508,11 +1844,18 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
     }
     private static void RaiseMouseEvent(UIElement target, RoutedEvent routedEvent) => target.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = routedEvent });
     private void RaiseDeactivated() => typeof(Window).GetMethod("OnDeactivated", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, new object[] { EventArgs.Empty });
-    private void ClickAction(string action) => Named<UniformGrid>("Actions").Children.OfType<Button>().Single(button => Equals(button.Tag, action)).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-    private T Named<T>(string name) where T : class => window.FindName(name) as T ?? throw new InvalidOperationException("Missing named control: " + name);
+    private DevicePanelWindow Panel(string serial) => application.Windows.OfType<DevicePanelWindow>().Single(panel => panel.Serial == serial);
+    private DevicePanelWindow OpenPanel(string serial)
+    {
+        window.OpenDevice(model.Devices.Single(d => d.Serial == serial));
+        return Panel(serial);
+    }
+    private void ClickAction(string action, string serial = "UI-2") => Panel(serial).Actions.Children.OfType<Button>().Single(button => Equals(button.Tag, action)).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+    private T Named<T>(string name) where T : class => (name.StartsWith("Edge") ? window.Edge.FindName(name) : window.FindName(name)) as T ?? throw new InvalidOperationException("Missing named control: " + name);
     private object? Invoke(string method, params object?[] args)
     {
-        try { return typeof(MainWindow).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, args); }
+        var target = method is "BeginSummaryPress" or "FinishPress" or "UpdateSummaryDrag" or "UpdateEdgeTimer" or "SetEdgeRetracted" ? (Window)window.Edge : window;
+        try { return target.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(target, args); }
         catch (TargetInvocationException exception) when (exception.InnerException is not null) { throw exception.InnerException; }
     }
     private static T Field<T>(object target, string name)
@@ -1531,7 +1874,6 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
         }
     }
     private static TextBox Output(Window dialog) => Descendants<TextBox>(dialog).Single(box => AutomationProperties.GetAutomationId(box) == "TextOutput");
-    private static DevicePicker.DeviceOption[] PickerOptions(ComboBox picker) => picker.Items.Cast<DevicePicker.DeviceOption>().ToArray();
     private static ListBox LogList(Window dialog) => Descendants<ListBox>(dialog).Single(list => AutomationProperties.GetAutomationId(list) == "LogLines");
     private static string VisibleLogText(Window dialog) => string.Join(Environment.NewLine, LogList(dialog).Items.Cast<object>());
     private static string[] LogLines(string text) => text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
@@ -1560,19 +1902,19 @@ internal sealed class UiChecks(string tool, string artifactDirectory, AdbDock.Ap
     }
     private NativeRect AssertTabEdge(DockSide side, NativeRect work)
     {
-        Require(window.IsVisible && Field<bool>(window, "collapsed"), "compact tab was not visible at the expected edge");
-        var bounds = Desktop.Bounds(window);
+        Require(window.Edge.IsVisible && !window.IsVisible, "compact tab was not visible at the expected edge");
+        var bounds = Desktop.Bounds(window.Edge);
         Within(bounds, work);
         var (gap, corners) = side switch
         {
-            DockSide.Left => (bounds.Left - work.Left, new CornerRadius(0, 14, 14, 0)),
-            DockSide.Right => (work.Right - bounds.Right, new CornerRadius(14, 0, 0, 14)),
-            DockSide.Top => (bounds.Top - work.Top, new CornerRadius(0, 0, 14, 14)),
-            DockSide.Bottom => (work.Bottom - bounds.Bottom, new CornerRadius(14, 14, 0, 0)),
+            DockSide.Left => (bounds.Left - work.Left, new CornerRadius(0, 10, 10, 0)),
+            DockSide.Right => (work.Right - bounds.Right, new CornerRadius(10, 0, 0, 10)),
+            DockSide.Top => (bounds.Top - work.Top, new CornerRadius(0, 0, 10, 10)),
+            DockSide.Bottom => (work.Bottom - bounds.Bottom, new CornerRadius(10, 10, 0, 0)),
             _ => throw new ArgumentOutOfRangeException(nameof(side))
         };
         Require(Math.Abs(gap) <= 2, $"tab missed the {side} edge by {gap} pixels");
-        Equal(corners, Named<Border>("Frame").CornerRadius);
+        Equal(corners, window.Edge.Frame.CornerRadius);
         return bounds;
     }
     private void AssertSavedTab(DockSide side, NativeRect work)

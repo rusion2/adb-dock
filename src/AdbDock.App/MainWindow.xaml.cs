@@ -40,15 +40,10 @@ public partial class MainWindow : Window
         model.SetDeviceAliases(settings.DeviceAliases);
         SyncStartupState();
         InitializeComponent();
-        DeviceSwitcher.DeviceChosen += serial =>
-        {
-            var target = model.Devices.FirstOrDefault(row => row.IsOnline && row.Serial == serial);
-            if (target is null) return;
-            model.Select(target);
-            UpdateView();
-        };
-        DeviceSwitcher.DropDownClosed += (_, _) => outsideSince = null;
+        ApplySkin();
+        recordingTimer.Tick += (_, _) => UpdateCaptureButtons();
         Icon = AppIcon.CreateWindowIcon();
+        Edge = new EdgeWindow(this, settings, model);
         DataContext = model;
         Topmost = settings.Topmost;
         InitializeInteraction();
@@ -64,6 +59,12 @@ public partial class MainWindow : Window
         Closing += ClosingWindow;
     }
 
+    private void ApplySkin()
+    {
+        model.SetSkin(settings.Skin);
+        model.Theme.Apply(this);
+    }
+
     private void CreateTray()
     {
         trayIcon = AppIcon.CreateTrayIcon();
@@ -73,7 +74,7 @@ public partial class MainWindow : Window
         menu.Closed += (_, _) => SetMenuInteraction(menu, false);
         menu.Items.Add("显示设备面板", null, (_, _) => Dispatcher.BeginInvoke(ShowFromTray));
         var collapseItem = menu.Items.Add("收起到屏幕边缘", null, (_, _) => Dispatcher.BeginInvoke(() => { Show(); CollapsePanel(); }));
-        menu.Opening += (_, _) => collapseItem.Enabled = settings.ShowFloatingTab && !collapsed;
+        menu.Opening += (_, _) => collapseItem.Enabled = settings.ShowFloatingTab && IsVisible;
         menu.Items.Add("设置", null, (_, _) => Dispatcher.BeginInvoke(() => { ShowFromTray(); OpenSettings(this, new RoutedEventArgs()); }));
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("退出 ADB Dock", null, (_, _) => Dispatcher.BeginInvoke(async () => await ExitAsync()));
@@ -114,13 +115,11 @@ public partial class MainWindow : Window
                 if (currentGeneration != generation || exiting) return;
                 operations?.ApplySnapshot(snapshot);
                 mirrors?.ApplySnapshot(snapshot);
-                var selected = model.Selected?.Serial;
                 model.Apply(snapshot);
                 var firstConnection = snapshot.IsAvailable && snapshot.OnlineCount > 0 && !settings.HasConnectedDevice;
                 if (firstConnection) settings.HasConnectedDevice = true;
                 if (snapshot.Error is not null) model.Feedback(snapshot.Error, true);
-                else if (selected is not null && model.Selected is null) model.Feedback("设备已断开或不可用，未完成的操作已取消", true);
-                else if (!busy.Any()) model.Feedback("设备状态已同步 · " + model.Aggregate);
+                else if (!busy.Any() && recordings.Count == 0) model.Feedback("设备状态已同步 · " + model.Aggregate);
                 if (tray is not null) tray.Text = $"ADB Dock · {model.OnlineCount}{model.TotalCount} · {model.Aggregate}";
                 UpdateView();
                 if (firstConnection) SaveSettings();
@@ -149,13 +148,10 @@ public partial class MainWindow : Window
 
     private void UpdateView()
     {
-        ListPanel.Visibility = model.Selected is null ? Visibility.Visible : Visibility.Collapsed;
-        DetailPanel.Visibility = model.Selected is null ? Visibility.Collapsed : Visibility.Visible;
-        if (!collapsed && !titleDragging && Desktop.Handle(this) != 0) ResizeExpanded();
-        DeviceSwitcher.SetDevices(model.Devices.Where(row => row.IsOnline), model.Selected?.Serial);
+        if (exiting) return;
         EmptyPanel.Visibility = model.HasDevices ? Visibility.Collapsed : Visibility.Visible;
         ListLabel.Visibility = model.HasDevices ? Visibility.Visible : Visibility.Collapsed;
-        Actions.IsEnabled = model.Selected is { IsOnline: true } selected && !busy.Contains(selected.Serial) && operations is not null;
+        RefreshPanels();
         var showTab = settings.ShowFloatingTab;
         FloatButton.IsChecked = showTab;
         FloatButton.Background = showTab ? (Brush)FindResource("AccentTint") : Brushes.Transparent;
@@ -164,9 +160,9 @@ public partial class MainWindow : Window
         FloatButton.BorderThickness = new Thickness(showTab ? 1 : 0);
         FloatIndicator.Visibility = showTab ? Visibility.Visible : Visibility.Hidden;
         FloatButton.ToolTip = showTab ? "显示浮窗（已开启）" : "显示浮窗（已关闭）";
-        CloseButton.ToolTip = showTab ? "关闭面板并显示侧边浮窗" : "关闭面板，保留托盘图标";
+        CloseButton.ToolTip = showTab ? "关闭列表，保留贴边浮窗" : "关闭面板，保留托盘图标";
         TitleBar.ToolTip = showTab ? "拖向屏幕边缘并松开即可收起" : "拖动可移动面板";
-        RenderEdge();
+        Edge.Refresh();
         UpdateLeaveTimer();
     }
 
@@ -174,36 +170,27 @@ public partial class MainWindow : Window
     {
         if (((FrameworkElement)sender).DataContext is DeviceRow row) OpenDevice(row);
     }
-    private void OpenDevice(DeviceRow row)
-    {
-        model.Select(row.IsOnline ? row : null);
-        ExpandPanel(true);
-        ContentScroll.ScrollToTop();
-        if (!row.IsOnline)
-        {
-            var message = row.Device.State == "unauthorized"
-                ? "请解锁手机，在手机上允许此电脑进行 USB 调试。允许后，设备列表会自动更新。\n\n设备：" + row.Serial
-                : "设备当前无法执行常用操作。请检查连接线、USB 调试和设备状态。\n\n" + row.Status + " · " + row.Serial;
-            ShowText("设备需要处理", message);
-        }
-    }
-    private void BackClick(object sender, RoutedEventArgs e) { model.Select(null); UpdateView(); }
-    private void CopySerialClick(object sender, RoutedEventArgs e)
-    {
-        if (model.Selected is null) return;
-        try { Clipboard.SetText(model.Selected.Serial); model.Feedback("序列号已复制"); }
-        catch (Exception ex) { ReportError(ex); }
-    }
     private void EditAliasClick(object sender, RoutedEventArgs e)
     {
-        var row = sender is MenuItem item ? item.CommandParameter as DeviceRow : model.Selected;
-        if (row is null) return;
-        var dialog = new DeviceAliasWindow(row);
-        if (ShowOwned(dialog) != true || row.Alias == dialog.Alias) return;
+        if (sender is MenuItem { CommandParameter: DeviceRow row }) EditAlias(row);
+    }
 
+    internal void EditAlias(DeviceRow row)
+    {
+        if (ActivateTool(row.Serial, "alias")) return;
+        var dialog = new DeviceAliasWindow(row);
+        dialog.Closed += (_, _) =>
+        {
+            if (!exiting && dialog.Accepted && row.Alias != dialog.Alias) SaveAlias(row, dialog.Alias);
+        };
+        ShowTool(dialog, row.Serial, "alias");
+    }
+
+    private void SaveAlias(DeviceRow row, string? newAlias)
+    {
         var previous = settings.DeviceAliases;
         var aliases = new Dictionary<string, string>(previous, StringComparer.Ordinal);
-        if (dialog.Alias is { } alias) aliases[row.Serial] = alias;
+        if (newAlias is { } alias) aliases[row.Serial] = alias;
         else aliases.Remove(row.Serial);
         settings.DeviceAliases = aliases;
         try { store.Save(settings); }
@@ -214,7 +201,7 @@ public partial class MainWindow : Window
             return;
         }
         model.SetDeviceAliases(aliases);
-        model.Feedback(dialog.Alias is null ? "已清除设备备注" : "已保存设备备注 · " + dialog.Alias);
+        DeviceFeedback(row.Serial, newAlias is null ? "已清除设备备注" : "已保存设备备注 · " + newAlias);
         UpdateView();
     }
     private async void RefreshClick(object sender, RoutedEventArgs e)
@@ -227,15 +214,10 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) { }
         catch (Exception ex) { ReportError(ex); }
     }
-    private async void ActionClick(object sender, RoutedEventArgs e)
+    internal async Task RunDeviceActionAsync(DeviceRow row, string action)
     {
-        if (model.Selected is { } row && ((Button)sender).Tag is string action)
-            await RunDeviceActionAsync(row, action);
-    }
-
-    private async Task RunDeviceActionAsync(DeviceRow row, string action)
-    {
-        if (!row.IsOnline || operations is not { } service) return;
+        if (!IsCurrentTarget(row) || operations is not { } service || exiting) return;
+        if (ActivateTool(row.Serial, action)) return;
         if (action == "mirror")
         {
             await ExecuteAsync(row, "启动投屏", async token =>
@@ -249,8 +231,8 @@ public partial class MainWindow : Window
                     {
                         if (exiting || generation != mirrorGeneration) return;
                         var failed = text.Contains("失败") || text.Contains("未能") || text.Contains("超时") || text.StartsWith("scrcpy 已退出", StringComparison.Ordinal);
-                        model.Feedback($"{serial} · {text}", failed);
-                        RecordResult(serial + " · 投屏会话", text);
+                        DeviceFeedback(serial, text, failed);
+                        RecordResult(serial + " · 投屏会话", text, serial: serial);
                     });
                 }
                 await mirrors.StartOrShowAsync(row.Serial, token);
@@ -258,32 +240,37 @@ public partial class MainWindow : Window
         }
         else if (action == "screenshot")
         {
-            await SaveScreenshotAsync(row);
+            ShowCaptureMenu(row);
         }
         else if (action == "install")
         {
             var picker = new OpenFileDialog { Title = "选择要安装到 " + row.Name + " 的 APK", Filter = "Android 安装包|*.apk", CheckFileExists = true, Multiselect = false };
-            outsideSince = null;
-            interactionDepth++;
-            bool? result;
-            try { result = picker.ShowDialog(this); } finally { interactionDepth--; }
-            if (result != true) return;
+            if (!panels.TryGetValue(row.Serial, out var panel)) return;
+            panel.ChoosingFile = true;
+            try { if (picker.ShowDialog(panel) != true) return; }
+            finally { panel.ChoosingFile = false; panel.ScheduleCollapse(); }
             await ExecuteAsync(row, "安装 APK", token => service.InstallAsync(row.Serial, picker.FileName, token), "安装成功 · " + Path.GetFileName(picker.FileName));
         }
         else if (action == "info")
         {
             string? text = null;
             if (await ExecuteAsync(row, "读取设备信息", async token => text = await service.ReadInfoAsync(row.Serial, token), "设备信息读取完成", detail: () => text)
-                && IsVisible && !collapsed && model.Selected is { } selected
-                && selected.Serial == row.Serial && selected.Device.TransportId == row.Device.TransportId)
-                ShowOwned(new DeviceInfoWindow(row.Serial, service, text!));
+                && IsCurrentTarget(row) && service == operations && !exiting)
+                ShowTool(new DeviceInfoWindow(row.Serial, service, text!), row.Serial, action);
         }
-        else if (action == "keys")
+        else if (action == "commands")
         {
-            var dialog = new KeysWindow(row.Name, key => ExecuteAsync(row, "发送按键 " + key, token => service.SendKeyAsync(row.Serial, key, token), "按键已发送 · " + key), row.Serial);
-            ShowOwned(dialog);
+            ShowTool(new CommandsWindow(row, store, settings, async (command, token) =>
+            {
+                if (operations is not { } current || !model.Devices.Any(d => d.Serial == row.Serial && d.IsOnline))
+                    throw new InvalidOperationException("设备已离线，请等待重新连接。");
+                var result = await current.RunCommandAsync(row.Serial, command, token);
+                var summary = $"设备：{row.Serial}\n退出码：{result.ExitCode}";
+                RecordResult(row.Name + " · ADB 命令", summary, serial: row.Serial);
+                return result;
+            }), row.Serial, action);
         }
-        else if (action == "logcat") ShowOwned(new LogWindow(row.Serial, service));
+        else if (action == "logcat") ShowTool(new LogWindow(row.Serial, service), row.Serial, action);
     }
 
     private async Task<bool> ExecuteAsync(DeviceRow device, string label, Func<CancellationToken, Task> action, string success,
@@ -293,46 +280,64 @@ public partial class MainWindow : Window
         if (currentDevice is null || currentDevice.Device.TransportId != device.Device.TransportId)
         {
             var message = currentDevice is null ? "设备已断开或不可用，本次操作未开始。" : "设备连接已变化，请重新操作。";
-            model.Feedback(device.Name + " · " + message, true);
-            RecordResult(device.Name + " · " + label, $"设备：{device.Serial}\n{message}");
+            DeviceFeedback(device.Serial, message, true);
+            RecordResult(device.Name + " · " + label, $"设备：{device.Serial}\n{message}", serial: device.Serial);
             return false;
         }
         if (!busy.Add(device.Serial))
         {
-            model.Feedback(device.Name + " · 正在执行其他操作，请稍后重试", true);
+            DeviceFeedback(device.Serial, "正在执行其他操作，请稍后重试", true);
             return false;
         }
-        model.Feedback(device.Name + " · " + label + "…");
+        DeviceFeedback(device.Serial, label + "…");
         UpdateView();
         try
         {
             await action(lifetime.Token);
-            model.Feedback(device.Name + " · " + success);
-            RecordResult(device.Name + " · " + label, $"设备：{device.Serial}\n{detail?.Invoke() ?? success}", filePath);
+            DeviceFeedback(device.Serial, success);
+            RecordResult(device.Name + " · " + label, $"设备：{device.Serial}\n{detail?.Invoke() ?? success}", filePath, device.Serial);
             return true;
         }
         catch (OperationCanceledException)
         {
-            model.Feedback(device.Name + " · 操作已取消或设备已断开", true);
-            RecordResult(device.Name + " · " + label, $"设备：{device.Serial}\n操作已取消或设备已断开。");
+            DeviceFeedback(device.Serial, "操作已取消或设备已断开", true);
+            RecordResult(device.Name + " · " + label, $"设备：{device.Serial}\n操作已取消或设备已断开。", serial: device.Serial);
             return false;
         }
         catch (Exception ex)
         {
-            ReportError(new InvalidOperationException($"{device.Name} · {label}\n设备：{device.Serial}\n{ex.Message}", ex));
+            ReportError(new InvalidOperationException($"{device.Name} · {label}\n设备：{device.Serial}\n{ex.Message}", ex), device.Serial);
             return false;
         }
         finally { busy.Remove(device.Serial); UpdateView(); }
     }
 
-    private async void OpenSettings(object sender, RoutedEventArgs e) => await ShowSettingsAsync();
+    internal void OpenSettings(object sender, RoutedEventArgs e) => ShowSettings();
 
-    private async Task ShowSettingsAsync(bool focusAdb = false)
+    private void ShowSettings(bool focusAdb = false)
     {
+        if (ActivateTool("", "settings")) return;
         SyncStartupState();
         var dialog = new SettingsWindow(settings, store.DirectoryPath, focusAdb);
-        if (ShowOwned(dialog) != true) return;
-        var value = dialog.Value;
+        var previousFocus = Keyboard.FocusedElement;
+        outsideSince = null;
+        dialog.Closed += async (_, _) =>
+        {
+            outsideSince = null;
+            if (exiting) return;
+            if (IsVisible && !Application.Current.Windows.OfType<Window>().Any(w => w != this && w != dialog && w.IsActive))
+            {
+                Activate();
+                if (previousFocus is UIElement element && element.IsVisible && element.IsEnabled && element.Focusable)
+                    Keyboard.Focus(element);
+            }
+            if (dialog.Accepted) await ApplySettingsAsync(dialog.Value);
+        };
+        ShowTool(dialog, action: "settings");
+    }
+
+    private async Task ApplySettingsAsync(AppSettings value)
+    {
         try
         {
             if (value.AutoStart != settings.AutoStart) Desktop.ConfigureStartup(value.AutoStart);
@@ -341,10 +346,20 @@ public partial class MainWindow : Window
             settings.ScrcpyPath = value.ScrcpyPath;
             settings.ScreenshotDirectory = value.ScreenshotDirectory;
             settings.Topmost = value.Topmost;
+            settings.AutoHideEdge = value.AutoHideEdge;
+            settings.ShowEdgeIcons = value.ShowEdgeIcons;
+            settings.Skin = value.Skin;
+            settings.PanelTopmost = value.PanelTopmost;
+            settings.PanelAutoCollapse = value.PanelAutoCollapse;
+            settings.RememberPanels = value.RememberPanels;
+            settings.ArrangePanels = value.ArrangePanels;
+            settings.KeepOfflinePanels = value.KeepOfflinePanels;
             settings.AutoCollapse = value.AutoCollapse;
             settings.AutoCollapseDelaySeconds = value.AutoCollapseDelaySeconds;
             SyncStartupState();
             Topmost = value.Topmost;
+            ApplySkin();
+            foreach (var panel in panels.Values) panel.ApplyPreferences();
             outsideSince = null;
             UpdateView();
             SaveSettings();
@@ -361,40 +376,10 @@ public partial class MainWindow : Window
             store.Log("无法读取登录自动启动状态：" + ex.Message);
         }
     }
-    private async void EmptyHelpClick(object sender, RoutedEventArgs e)
+    private void EmptyHelpClick(object sender, RoutedEventArgs e)
     {
-        if (!model.AdbAvailable) await ShowSettingsAsync(focusAdb: true);
+        if (!model.AdbAvailable) ShowSettings(focusAdb: true);
         else ShowText("连接 Android 设备", "1. 在手机的开发者选项中开启 USB 调试。\n2. 使用支持数据传输的 USB 线连接电脑，并解锁手机。\n3. 在手机上允许此电脑进行 USB 调试。设备列表会自动更新。\n\n使用无线调试时，请先通过 ADB 建立连接。");
-    }
-    private bool? ShowOwned(Window dialog)
-    {
-        var previousFocus = Keyboard.FocusedElement;
-        outsideSince = null;
-        interactionDepth++;
-        dialog.Owner = this;
-        dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        dialog.Topmost = Topmost;
-        FitDialog(dialog, Desktop.WorkArea(this), Desktop.Scale(this));
-        RoutedEventHandler onLoaded = (_, _) =>
-        {
-            FitDialog(dialog, Desktop.WorkArea(dialog), Desktop.Scale(dialog));
-            Desktop.Clamp(dialog);
-            dialog.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
-        };
-        dialog.Loaded += onLoaded;
-        try { return dialog.ShowDialog(); }
-        finally
-        {
-            dialog.Loaded -= onLoaded;
-            interactionDepth--;
-            if (!exiting && IsVisible)
-            {
-                if (previousFocus is UIElement element && element.IsVisible && element.IsEnabled && element.Focusable)
-                    Keyboard.Focus(element);
-                else if (collapsed) EdgeSummary.Focus();
-                else CloseButton.Focus();
-            }
-        }
     }
     private static void FitDialog(Window dialog, NativeRect work, double scale)
     {
@@ -423,18 +408,19 @@ public partial class MainWindow : Window
             interactionDepth--;
         }
     }
-    private void ShowText(string title, string text) => ShowOwned(new TextWindow(title, text));
-    public void ReportError(Exception ex)
+    private void ShowText(string title, string text) => ShowTool(new TextWindow(title, text));
+    public void ReportError(Exception ex, string? serial = null)
     {
         store.Log(ex.ToString());
-        model.Feedback(ex.Message, true);
-        RecordResult("操作失败", ex.Message);
+        if (serial is null) model.Feedback(ex.Message, true);
+        else DeviceFeedback(serial, ex.Message, true);
+        RecordResult("操作失败", ex.Message, serial: serial);
     }
-    private void SaveSettings()
+    internal void SaveSettings()
     {
         try
         {
-            if (IsLoaded && !collapsed)
+            if (IsLoaded && IsVisible)
             {
                 var rect = Desktop.Bounds(this);
                 settings.WindowX = rect.Left; settings.WindowY = rect.Top;
@@ -446,7 +432,6 @@ public partial class MainWindow : Window
     public void ShowFromTray()
     {
         if (exiting) return;
-        Show();
         ExpandPanel(true);
         Desktop.Clamp(this);
     }
@@ -454,9 +439,8 @@ public partial class MainWindow : Window
     {
         if (exiting) return;
         e.Cancel = true;
-        if (pressStart is not null) FinishPress(true);
         if (interactionDepth > 0 || titleDragging) return;
-        if (settings.ShowFloatingTab && !collapsed) CollapsePanel();
+        if (settings.ShowFloatingTab) CollapsePanel();
         else { SaveSettings(); Hide(); }
     }
     private async void ExitClick(object sender, RoutedEventArgs e) => await ExitAsync();
@@ -465,8 +449,9 @@ public partial class MainWindow : Window
         if (exiting) return;
         exiting = true;
         UpdateLeaveTimer();
+        Edge.Refresh();
+        foreach (var panel in panels.Values) panel.RememberPosition();
         SaveSettings();
-        if (pressStart is not null) FinishPress(true);
         lifetime.Cancel();
         await restartGate.WaitAsync();
         try { await StopServicesAsync(); }

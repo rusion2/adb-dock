@@ -3,6 +3,9 @@ using AdbDock.Core;
 
 public static class UiAdbFixture
 {
+    // Minimal top-level MP4 boxes for transfer and truncation tests, not a playable video.
+    public static byte[] Mp4 => "\0\0\0\u000cftypisom\0\0\0\u0009mdatX\0\0\0\u0009moovX"u8.ToArray();
+
     public static async Task<int?> RunAsync(string[] args)
     {
         var snapshot = Environment.GetEnvironmentVariable("ADBDOCK_UI_SNAPSHOT");
@@ -49,6 +52,40 @@ public static class UiAdbFixture
             args = ["-s", target.Serial, .. args[2..]];
         }
         if (args[0] != "-s") return null;
+        if (args is ["-s", var device, "shell", "-tt", "screenrecord", "--time-limit", "180", var remote])
+        {
+            File.WriteAllText(snapshot + ".record", device + " " + remote);
+            return Console.OpenStandardInput().ReadByte() == 3 ? 0 : 1;
+        }
+        if (args is ["-s", var source, "exec-out", "cat", var video] &&
+            File.ReadAllText(snapshot + ".record") == source + " " + video)
+        {
+            await using var output = Console.OpenStandardOutput();
+            await output.WriteAsync(Mp4);
+            return 0;
+        }
+        if (args is ["-s", var owner, "shell", "rm", "-f", var temp] &&
+            File.ReadAllText(snapshot + ".record") == owner + " " + temp)
+        {
+            File.Delete(snapshot + ".record");
+            return 0;
+        }
+        if (args is ["-s", var appTarget, "shell", "pm path com.example.app"])
+        {
+            Console.WriteLine("package:/data/app/com.example.app/base.apk on " + appTarget);
+            return 0;
+        }
+        if (args is ["-s", _, "shell", "pm path com.example.missing"]) return 1;
+        if (args is ["-s", var targetSerial, "shell", "am start -a android.settings.SETTINGS"])
+        {
+            Console.WriteLine("Settings opened on " + targetSerial);
+            return 0;
+        }
+        if (args is ["-s", var selected, "shell", "getprop ro.product.model"])
+        {
+            Console.WriteLine("UI Fixture Phone " + selected);
+            return 0;
+        }
         if (args is ["-s", var serial, "exec-out", "screencap", "-p"])
         {
             File.AppendAllText(snapshot + ".screenshots", serial + Environment.NewLine);

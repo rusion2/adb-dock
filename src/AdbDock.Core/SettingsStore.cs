@@ -34,8 +34,11 @@ public sealed class SettingsStore
             settings.AdbPath ??= "";
             settings.ScrcpyPath ??= "";
             settings.DeviceAliases ??= new(StringComparer.Ordinal);
+            settings.RecentPresetNames ??= [];
+            settings.Panels ??= new(StringComparer.Ordinal);
             if (string.IsNullOrWhiteSpace(settings.ScreenshotDirectory)) settings.ScreenshotDirectory = new AppSettings().ScreenshotDirectory;
             if (!Enum.IsDefined(settings.Side)) settings.Side = DockSide.None;
+            if (!Enum.IsDefined(settings.Skin)) settings.Skin = DockSkin.Pixel;
             if (settings.FloatingTab is { } tab && (tab.Side == DockSide.None || !Enum.IsDefined(tab.Side)))
                 settings.FloatingTab = null;
             if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty(nameof(AppSettings.FloatingTab), out _) && settings.Side != DockSide.None

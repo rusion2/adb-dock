@@ -1,0 +1,125 @@
+<Window x:Class="AdbDock.App.CommandsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:core="clr-namespace:AdbDock.Core;assembly=AdbDock.Core"
+        Width="780" Height="650" MinWidth="620" MinHeight="500" Title="ADB 命令"
+        Background="White" ShowInTaskbar="False" AutomationProperties.AutomationId="CommandsWindow">
+  <Window.Resources>
+    <Style TargetType="ListBox">
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <Border Name="Row" CornerRadius="6" Padding="10,6" Background="Transparent">
+                    <TextBlock Text="{Binding Name}" ToolTip="{Binding Command}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#EFEDF9"/></Trigger>
+                    <Trigger Property="IsSelected" Value="True">
+                      <Setter TargetName="Row" Property="Background" Value="#E7E2FF"/>
+                      <Setter Property="Foreground" Value="#503DB9"/>
+                      <Setter Property="FontWeight" Value="SemiBold"/>
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                      <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                      <Setter TargetName="Row" Property="BorderThickness" Value="1"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Grid Margin="18">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,14">
+      <TextBlock Text="ADB 命令" FontSize="19" FontWeight="SemiBold" Margin="0,0,16,0"/>
+      <TextBlock x:Name="DeviceText" VerticalAlignment="Center" Foreground="{StaticResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="216"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Border x:Name="Library" Background="#F8F7FC" CornerRadius="12" Padding="9">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <StackPanel>
+            <DockPanel Margin="8,4,6,8">
+              <TextBlock x:Name="PresetCount" Text="常用命令" FontWeight="SemiBold"/>
+              <TextBlock Text="最近使用优先" Foreground="{StaticResource Muted}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </DockPanel>
+            <ComboBox x:Name="CategoryInput" AutomationProperties.Name="命令分类" Margin="0,0,0,5" Padding="8,5"
+                      Background="White" BorderBrush="#DCD7EB" MaxDropDownHeight="340"/>
+            <Grid Margin="0,0,0,5">
+              <TextBox x:Name="SearchInput" AutomationProperties.Name="搜索常用命令" Padding="8,6"/>
+              <TextBlock Text="搜索名称或命令" IsHitTestVisible="False" Margin="9,0" Foreground="{StaticResource Muted}" VerticalAlignment="Center">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Text, ElementName=SearchInput}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </Grid>
+          </StackPanel>
+          <ListBox Grid.Row="1" x:Name="Presets" SelectionChanged="SelectCommand" AutomationProperties.Name="常用命令"/>
+          <TextBlock x:Name="NoMatches" Text="没有匹配的常用命令" Grid.Row="1" Margin="9,6" Foreground="{StaticResource Muted}" FontSize="12" IsHitTestVisible="False" Visibility="Collapsed"/>
+          <DockPanel Grid.Row="2" Margin="9,8,0,5">
+            <Button Content="＋ 新建" Click="NewClick" DockPanel.Dock="Right" Padding="6,3" Foreground="{StaticResource Accent}" Background="Transparent"/>
+            <TextBlock Text="自定义" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </DockPanel>
+          <ListBox Grid.Row="3" x:Name="Custom" SelectionChanged="SelectCommand" AutomationProperties.Name="自定义命令"/>
+          <TextBlock Grid.Row="3" x:Name="EmptyHint" Text="还没有自定义命令" Foreground="{StaticResource Muted}" FontSize="11" Margin="9,7" IsHitTestVisible="False"/>
+          <UniformGrid Grid.Row="4" Columns="2" Margin="0,8,0,0">
+            <Button x:Name="ImportButton" Content="导入" Click="ImportClick" Margin="0,0,3,0" Background="White"/>
+            <Button x:Name="ExportButton" Content="导出" Click="ExportClick" Margin="3,0,0,0" Background="White"/>
+          </UniformGrid>
+        </Grid>
+      </Border>
+      <Grid Grid.Column="2">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <StackPanel x:Name="Editor">
+          <TextBlock Text="命令名称" Margin="0,0,0,5"/>
+          <TextBox x:Name="NameInput" MaxLength="{x:Static core:AdbCommand.NameLimit}" AutomationProperties.Name="命令名称"/>
+          <StackPanel x:Name="PackageEditor" Visibility="Collapsed" Margin="0,10,0,0">
+            <TextBlock Text="应用包名" Margin="0,0,0,5"/>
+            <Grid>
+              <TextBox x:Name="PackageInput" MaxLength="255" AutomationProperties.Name="应用包名"/>
+              <TextBlock x:Name="PackageHint" Text="例如 com.example.app" Margin="10,0" VerticalAlignment="Center"
+                         Foreground="{StaticResource Muted}" IsHitTestVisible="False"/>
+            </Grid>
+          </StackPanel>
+          <TextBlock Text="ADB 命令" Margin="0,12,0,5"/>
+          <TextBox x:Name="CommandInput" MaxLength="{x:Static core:AdbCommand.CommandLimit}" Height="64" VerticalContentAlignment="Top"
+                   FontFamily="Consolas" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="ADB 命令内容"/>
+          <TextBlock Text="可省略 adb 前缀，例如 shell wm size。自动绑定当前设备，无需写 -s。" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,5,0,0"/>
+        </StackPanel>
+        <DockPanel Grid.Row="1" Margin="0,12,0,14">
+          <Button x:Name="RunButton" DockPanel.Dock="Right" Content="执行命令" Foreground="White" Background="{StaticResource Accent}" Click="RunClick"/>
+          <StackPanel Orientation="Horizontal" x:Name="EditActions">
+            <Button x:Name="SaveButton" Click="SaveClick" Content="保存为自定义"/>
+            <Button x:Name="DeleteButton" Click="DeleteClick" Content="删除" Foreground="#B5384B" Margin="8,0,0,0" Visibility="Collapsed"/>
+          </StackPanel>
+        </DockPanel>
+        <DockPanel Grid.Row="2" Margin="0,0,0,6">
+          <Button x:Name="CopyButton" DockPanel.Dock="Right" Content="复制输出" Click="CopyClick" Padding="8,3" IsEnabled="False"/>
+          <TextBlock Text="执行结果" VerticalAlignment="Center" FontWeight="SemiBold"/>
+        </DockPanel>
+        <TextBox Grid.Row="3" x:Name="Output" IsReadOnly="True" Background="#FAFAFD" FontFamily="Consolas"
+                 VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.AutomationId="TextOutput"/>
+      </Grid>
+    </Grid>
+    <DockPanel Grid.Row="2" Margin="0,12,0,0">
+      <Button DockPanel.Dock="Right" Content="关闭" IsCancel="True" Click="CloseClick"/>
+      <TextBlock x:Name="Status" Text="选择命令后点击执行。请先核对导入的命令内容。" Margin="0,0,12,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" MaxHeight="40"/>
+    </DockPanel>
+  </Grid>
+</Window>

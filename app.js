@@ -17,15 +17,16 @@ const deviceStates = {
   offline: { label: "离线", tone: "gray", marker: "−" },
 };
 const scenarios = { healthy: ["pixel", "xiaomi"], mixed: ["pixel", "xiaomi", "samsung"], offline: ["pixel", "oneplus"], empty: [], error: [] };
-const commonActions = [["mirror", "mirror", "设备投屏", ""], ["screenshot", "camera", "一键截图", "primary-action"], ["install", "install", "安装 APK", ""], ["keys", "grid", "按键控制", ""], ["info", "info", "设备信息", ""], ["logcat", "log", "查看日志", ""]];
+const commonActions = [["mirror", "mirror", "设备投屏", ""], ["screenshot", "camera", "一键截图", "primary-action"], ["install", "install", "安装 APK", ""], ["commands", "grid", "ADB 命令", ""], ["info", "info", "设备信息", ""], ["logcat", "log", "查看日志", ""]];
 const desktop = $("#desktop");
 const desktopTaskbar = $(".desktop-taskbar", desktop);
 const dock = $("#dock");
 const edgeTab = $("#edge-tab");
 const dialog = $("#action-dialog");
 const edgePositionKey = "adb-dock-edge-position";
-const state = { scenario: "mixed", selected: null, showFloatingTab: true, autoCollapseEnabled: true, collapseDelaySeconds: 2, collapsed: false, hiddenToTray: false, edgePosition: readEdgePosition(), panelSide: null, topmost: true, tasks: new Map(), generation: 0 };
+const state = { scenario: "mixed", selected: null, skin: "bot", showFloatingTab: true, autoHideEdge: true, showEdgeIcons: false, autoCollapseEnabled: true, collapseDelaySeconds: 2, collapsed: false, hiddenToTray: false, edgePosition: readEdgePosition(), panelSide: null, topmost: true, tasks: new Map(), generation: 0 };
 const remarks = new Map(currentDeviceRemarks());
+const recordings = new Map();
 let toastTimer;
 let drag = null;
 let edgePress = null;
@@ -74,6 +75,7 @@ function recordPointer(event) {
 
 function handlePointer(event) {
   recordPointer(event);
+  followCursor();
   const menuWasOpen = contextMenuOpen;
   contextMenuOpen = false;
   refreshAutoCollapse(menuWasOpen);
@@ -202,7 +204,7 @@ function detailMarkup(device) {
   return `<div class="detail-heading"><button class="icon-button" id="back-button" aria-label="返回设备列表">${icon("back")}</button><h2>设备操作</h2>${deviceSelectorMarkup(device.id)}</div>
     <div class="device-detail-meta"><span class="detail-serial" title="${escapeHTML(device.serial)}">${escapeHTML(device.serial)}</span><span class="connection-badge">${device.connection === "网络" ? icon("wifi") : ""}${device.connection}</span><button class="icon-button" id="copy-serial" type="button" aria-label="复制设备序列号" title="复制序列号">${icon("copy")}</button><button class="secondary-button remark-button" type="button" data-remark="${device.id}" aria-label="编辑设备备注">${icon("edit")}备注</button></div>
     <div class="action-grid">${commonActions.map(([action, image, label, className]) => `<button class="device-action ${className}" type="button" data-action="${action}" ${disabled}>${icon(image)}<span>${label}</span></button>`).join("")}</div>
-    <div class="detail-tools"><button class="text-button" type="button" data-action="screenshot-as" ${disabled}>截图另存为…</button></div>`;
+    <div class="detail-tools"><button class="text-button" type="button" data-action="record" ${disabled}>${recordings.has(device.id) ? "停止录屏" : "开始录屏"}</button><button class="text-button" type="button" data-action="screenshot-as" ${disabled}>截图另存为…</button></div>`;
 }
 
 function deviceSelectorMarkup(selected) {
@@ -245,22 +247,92 @@ function render() {
   bindContent();
 }
 
+let edgeHideTimer;
+function revealEdge() {
+  clearTimeout(edgeHideTimer);
+  edgeTab.removeAttribute("data-retracted");
+}
+
+function scheduleEdgeHide() {
+  clearTimeout(edgeHideTimer);
+  if (!state.collapsed || !state.autoHideEdge || edgeTab.hasAttribute("data-retracted")) return;
+  edgeHideTimer = setTimeout(() => {
+    if (state.collapsed && !contextMenuOpen && !edgePress && !iconSwipe && !edgeTab.matches(":hover") &&
+        !edgeTab.querySelector(":focus-visible")) edgeTab.setAttribute("data-retracted", "");
+  }, 1000);
+}
+edgeTab.addEventListener("pointerenter", revealEdge);
+edgeTab.addEventListener("pointerleave", scheduleEdgeHide);
+edgeTab.addEventListener("focusin", revealEdge);
+edgeTab.addEventListener("focusout", scheduleEdgeHide);
+edgeTab.addEventListener("keydown", revealEdge);
+
+const dockSkins = {
+  train: "蒸汽小火车", bug: "毛毛虫", sub: "深海潜艇", space: "星际列车",
+  bot: "像素机仔", grape: "紫葡萄", peach: "蜜桃团子"
+};
+
+const sceneHeads = {
+    train: '<path fill="#294461" d="M0 16h26v4H0zM18 6h6l-1 7h-4z"/><path fill="#f0533e" d="M2 6h12v12h14l4 4h-6v-2H2z"/><path fill="#173551" d="M1 5h14v2H1z"/><path fill="#ffefb1" d="M5 9h6v5H5z"/><path fill="#137c90" d="M13 11h12q5 0 5 7H13z"/><circle cx="28" cy="14" r="2" fill="#ffcf3e"/><g fill="#18344c"><circle cx="7" cy="21" r="5"/><circle cx="17" cy="22" r="4"/><circle cx="25" cy="22" r="4"/></g><path d="M7 21l10 1h8" stroke="white"/><g fill="white" stroke="#8aa7bf" stroke-width=".5"><circle class="far" cx="21" cy="6" r="3"/><circle class="mid" cx="21" cy="6" r="2.2"/><circle class="near" cx="21" cy="6" r="1.5"/></g>',
+    bug: '<path stroke="#584422" d="M10 9L7 2M22 9L25 2"/><g fill="#ff9247"><circle cx="7" cy="2" r="2"/><circle cx="25" cy="2" r="2"/></g><ellipse fill="#a3e541" stroke-width=".7" stroke="#7ab736" cx="16" cy="15" rx="14" ry="10.5"/><g fill="white"><circle cx="10.5" cy="13" r="5.5"/><circle cx="21.5" cy="13" r="5.5"/></g><g class="eyes" fill="#263a22"><circle cx="10.5" cy="13" r="3"/><circle cx="21.5" cy="13" r="3"/></g><path stroke="#3e3d2b" d="M13 20q3 4 6 0"/>',
+    sub: '<path stroke="#ffbf25" stroke-width="3" d="M11 9V3h5"/><rect x="0" y="6" width="29" height="18" rx="9" fill="#ffca32"/><circle cx="17" cy="14" r="7" fill="#0b385a" stroke="#fff6b2"/><g class="scan"><path d="M17 14L32 8v12z" fill="#fff8adc4"/><circle cx="20" cy="14" r="3" fill="#fffadc"/></g>',
+    space: '<path fill="#ae94ff" d="M1 0h9l6 13-6 13H1l1-13z"/><path fill="#f6faff" d="M3 5h13q8 0 16 8-8 8-16 8H3z"/><circle cx="16" cy="13" r="8" fill="#182650"/><g class="scan"><path d="M16 13l4-6 3 6z" fill="#40c7d2"/><path d="M16 13h6" stroke="#59fff2"/><circle cx="21" cy="13" r="1.7" fill="white"/></g>'
+};
+
+function gazeMarkup(skin) {
+  if (sceneHeads[skin]) return `<svg aria-hidden="true" class="gaze-head ${skin}" viewBox="0 0 32 26">${sceneHeads[skin]}</svg>`;
+  const eye = `<i class="eye">${skin === "grape" ? "<i></i>" : ""}</i>`;
+  return `<span aria-hidden="true" class="gaze-ball ${skin}"><span class="turn">${skin === "bot" ? '<i class="visor"><i></i><i></i></i>' : eye + eye + '<i class="smile"></i>'}</span></span>`;
+}
+
+function themeChoices() {
+  const devices = [["online", "78"], ["unauthorized", "ZX"], ["offline", "55"]].map(([status, suffix]) =>
+    `<span class="edge-device-button ${status}"><span>${suffix}</span>${icon("device")}</span>`).join("");
+  return `<fieldset class="skin-choices"><legend class="field-label">浮窗主题</legend>${Object.entries(dockSkins).map(([id, name]) =>
+    `<label><span class="skin-preview horizontal" data-skin="${id}" aria-hidden="true"><span class="edge-summary"></span>${devices}${gazeMarkup(id)}</span>
+      <span><input type="radio" name="skin" value="${id}" ${state.skin === id ? "checked" : ""}> ${name}</span></label>`).join("")}</fieldset>`;
+}
+
+function followCursor() {
+  if (!pointerPosition || (!state.collapsed && !dialog.open)) return;
+  document.querySelectorAll(".edge-tab:not([hidden]) :is(.gaze-ball,.gaze-head), dialog[open] :is(.gaze-ball,.gaze-head)").forEach(head => {
+    if (head.closest("[data-retracted]")) return;
+    const rect = head.getBoundingClientRect();
+    if (!rect.width) return;
+    let x = pointerPosition.x - rect.left - rect.width / 2;
+    let y = pointerPosition.y - rect.top - rect.height / 2;
+    if (head.matches(".edge-tab:not(.horizontal) .gaze-head:not(.bug)")) [x, y] = [y, -x];
+    const scale = Math.max(rect.width * .68, Math.hypot(x, y));
+    x /= scale;
+    y /= scale;
+    const face = head.classList.contains("peach") ? 11 : 6;
+    head.style.setProperty("--turn-x", x * face + "%");
+    head.style.setProperty("--turn-y", y * face + "%");
+    head.style.setProperty("--pupil-x", x * 32 + "%");
+    head.style.setProperty("--pupil-y", y * 32 + "%");
+    if (head.classList.contains("gaze-head")) {
+      head.style.setProperty("--aim", Math.atan2(y, x) + "rad");
+      head.style.setProperty("--dx", x + "px");
+      head.style.setProperty("--dy", y + "px");
+      head.style.setProperty("--smoke-y", y * (y < 0 ? 4 : 11) + "px");
+    }
+  });
+}
+
 function renderEdge() {
   if (!state.collapsed || edgePress?.active) return;
   const list = currentDevices();
   const online = list.filter((device) => device.state === "online").length;
   const error = state.scenario === "error";
   const warning = online !== list.length;
-  const hasOffline = list.some((device) => device.state === "offline");
   const tone = error ? "error" : !list.length ? "empty" : warning ? "warning" : "good";
   const { side, offset } = state.edgePosition;
   const horizontal = isHorizontalEdge(side);
+  edgeTab.dataset.skin = state.skin;
+  edgeOpenButton.innerHTML = gazeMarkup(state.skin);
   edgeTab.className = `edge-tab tone-${tone} side-${side}${horizontal ? " horizontal" : ""}`;
-  $("#edge-status").textContent = error ? "异常" : !list.length ? "未连接" : hasOffline ? "有离线" : warning ? "待授权" : "在线";
-  $("#edge-count").innerHTML = error ? "—" : `${online}<span>/${list.length}</span>`;
-  $(".edge-state .status-dot").className = `status-dot ${error ? "red" : !list.length ? "gray" : warning ? "amber" : "green"}`;
   const description = error ? "ADB 异常，设备数量未知" : `${online} 台在线，共发现 ${list.length} 台${warning ? "，有设备需要处理" : ""}`;
-  edgeTab.setAttribute("aria-label", `${description}；每个图标对应一台设备，按住 ADB 和数量区域并移动可拖到四边`);
+  edgeTab.setAttribute("aria-label", `${description}；每个色块对应一台设备，按住短条可拖到四边`);
   $("#edge-expand-button").setAttribute("aria-label", `${description}，仅用于拖动，点击不展开，按住移动即拖动，方向键切换停靠边`);
   const edgeList = $("#edge-device-list");
   edgeList.innerHTML = `<button class="edge-placeholder ${error ? "error" : ""}" data-edge-placeholder="${error ? "error" : "empty"}" aria-label="${error ? "ADB 异常，检查设置" : "未发现设备，查看连接指引"}">${icon(error ? "warning" : "usb")}</button>`;
@@ -270,21 +342,31 @@ function renderEdge() {
   const visibleOffset = Math.max(margin, Math.min(axisLength - minimumLength - margin, offset));
   const availableLength = axisLength - margin - visibleOffset;
   if (list.length) {
-    // Each additional button uses 34 pixels and a 5-pixel gap. The +N button takes a slot.
-    const slots = 1 + Math.floor(Math.max(0, availableLength - minimumLength) / 39);
+    // Each additional button uses 32 pixels and a 4-pixel gap. The +N button takes a slot.
+    const slots = 1 + Math.floor(Math.max(0, availableLength - minimumLength) / 36);
     const capacity = Math.min(5, slots);
     const visibleCount = list.length > capacity ? Math.min(5, slots - 1) : capacity;
+    const hidden = list.slice(visibleCount);
+    const overflow = hidden.some(d => d.state === "unauthorized") ? "unauthorized" : hidden.some(d => d.state === "offline") ? "offline" : "online";
     edgeList.innerHTML = list.slice(0, visibleCount).map((device) => {
       const status = deviceStates[device.state];
       const name = deviceDisplayName(device);
-      const remark = remarks.get(device.serial);
+      const suffix = Array.from(device.serial).slice(-2).join("");
       const label = `${name}，${status.label}，${device.connection}，${device.serial}；点击或向左滑动${device.state === "online" ? "打开此设备的操作面板" : "查看连接指引"}`;
-      return `<button class="edge-device-button ${device.state}${remark ? " has-remark" : ""}" data-edge-device="${escapeHTML(device.id)}" aria-label="${escapeHTML(label)}">${icon("device")}<span class="edge-device-marker" aria-hidden="true">${status.marker}</span>${remark ? `<span class="edge-device-remark" aria-hidden="true">${escapeHTML(remark)}</span>` : ""}<span class="edge-tooltip" aria-hidden="true"><b>${escapeHTML(name)}</b><em>${status.label} · ${device.connection}</em><small>${escapeHTML(device.serial)}</small></span></button>`;
-    }).join("") + (list.length > visibleCount ? `<button class="edge-more" data-edge-more aria-label="另有 ${list.length - visibleCount} 台设备，展开全部设备">+${list.length - visibleCount}</button>` : "");
+      return `<button class="edge-device-button ${device.state}" data-edge-device="${escapeHTML(device.id)}" aria-label="${escapeHTML(label)}">${state.showEdgeIcons ? icon("device") : `<span class="edge-suffix">${escapeHTML(suffix)}</span>`}<span class="edge-tooltip" aria-hidden="true"><b>${escapeHTML(name)}</b><em>${status.label} · ${device.connection}</em><small>${escapeHTML(device.serial)}</small></span></button>`;
+    }).join("") + (list.length > visibleCount ? `<button class="edge-more ${overflow}" data-edge-more aria-label="另有 ${list.length - visibleCount} 台设备，展开全部设备">+${list.length - visibleCount}</button>` : "");
   }
+  const strip = $("#edge-strip");
+  strip.replaceChildren(...Array.from(edgeList.children, button => {
+    const segment = document.createElement("span");
+    segment.className = ["online", "unauthorized", "offline", "error"].find(s => button.classList.contains(s)) || "offline";
+    return segment;
+  }));
+  scheduleEdgeHide();
   edgeTab.style.left = horizontal ? `${visibleOffset}px` : side === "left" ? "0px" : "auto";
   edgeTab.style.right = side === "right" ? "0px" : "auto";
   edgeTab.style.top = `${horizontal ? side === "top" ? 0 : Math.max(0, workAreaHeight() - edgeTab.offsetHeight) : visibleOffset}px`;
+  followCursor();
 }
 
 function bindContent() {
@@ -337,7 +419,9 @@ function openDevice(id) {
 }
 
 function changeScenario(scenario) {
-  const interrupted = state.tasks.size > 0;
+  const interrupted = state.tasks.size > 0 || recordings.size > 0;
+  recordings.forEach(clearTimeout);
+  recordings.clear();
   state.generation++;
   state.tasks.clear();
   state.scenario = scenario;
@@ -384,7 +468,21 @@ function handleAction(action, device = currentDevice()) {
     $("#apk-input").value = "";
     $("#apk-input").click();
   }
-  if (action === "keys") showKeys(device);
+  if (action === "commands") showCommands(device);
+  if (action === "record") {
+    const finish = () => {
+      clearTimeout(recordings.get(device.id));
+      recordings.delete(device.id);
+      footer(device.name + " · 模拟录屏已结束，未生成真实视频");
+      render();
+    };
+    if (recordings.has(device.id)) finish();
+    else {
+      recordings.set(device.id, setTimeout(finish, 180000));
+      footer(device.name + " · 模拟录屏中，最长 3 分钟");
+      render();
+    }
+  }
   if (action === "info") showInfo(device);
   if (action === "logcat") showLogcat(device);
   if (action === "mirror") runTask(device, "启动 scrcpy 投屏", "已模拟启动 scrcpy · 未打开真实投屏窗口");
@@ -451,12 +549,126 @@ function showScreenshotSaveAs(device) {
   });
 }
 
-function showKeys(device) {
-  openDialog("常用按键控制", `${deviceSummary(device)}<p class="dialog-copy">仅模拟操作反馈，不会向手机发送按键。</p><div class="choice-list">${[["Home", "回到桌面"], ["返回", "返回上一层"], ["最近任务", "查看后台任务"], ["亮屏", "唤醒设备屏幕"]].map(([key, hint]) => `<button data-key="${key}">${icon("grid")}<span>${key}</span><small>${hint}</small></button>`).join("")}</div>`);
-  $$("[data-key]", dialog).forEach((button) => button.addEventListener("click", () => {
-    closeDialog();
-    runTask(device, "按键", `模拟按键完成 · ${button.dataset.key}`);
-  }));
+function showCommands(device) {
+  const key = "adb-dock-commands";
+  const recentKey = "adb-dock-recent-presets";
+  function readList(storageKey) {
+    try {
+      const items = JSON.parse(localStorage.getItem(storageKey));
+      return Array.isArray(items) ? items : [];
+    } catch { return []; }
+  }
+  let custom = readList(key);
+  let recent = readList(recentKey);
+  const rank = item => recent.includes(item.name) ? recent.indexOf(item.name) : Infinity;
+  const presets = adbCommandPresets.slice().sort((a, b) => rank(a) - rank(b));
+  openDialog("ADB 命令", deviceSummary(device) +
+    '<div class="command-filters"><select class="field-input" id="command-category" aria-label="命令分类"></select>' +
+    '<input class="field-input" id="command-search" type="search" placeholder="搜索名称或命令" aria-label="搜索名称或命令"></div>' +
+    '<select class="field-input" id="commands" aria-label="选择命令"></select>' +
+    '<input class="field-input" id="command-package" maxlength="255" placeholder="应用包名，例如 com.example.app" aria-label="应用包名" hidden>' +
+    '<input class="field-input" id="command-name" maxlength="64" placeholder="自定义命令名称" aria-label="命令名称">' +
+    '<input class="field-input" id="command-text" maxlength="2048" placeholder="shell wm size" aria-label="命令内容">' +
+    '<div class="dialog-buttons"><button class="secondary-button" id="save-command">保存</button><button class="secondary-button" id="delete-command">删除</button><button class="primary-button" id="run-command">模拟执行</button></div>' +
+    '<div class="dialog-buttons"><button class="secondary-button" id="import-commands">导入 JSON</button><button class="secondary-button" id="export-commands">导出 JSON</button></div>' +
+    '<input type="file" accept=".json" hidden id="json-file"><p role="status" id="command-status">浏览器不会连接设备或执行命令。</p>');
+  const list = $("#commands"), name = $("#command-name"), text = $("#command-text"), status = $("#command-status");
+  const category = $("#command-category"), search = $("#command-search"), pkg = $("#command-package");
+  category.add(new Option("全部分类（" + presets.length + "）", ""));
+  for (const group of new Set(adbCommandPresets.map(p => p.category))) category.add(new Option(group));
+  category.add(new Option("自定义"));
+  let results = [];
+  const selected = () => results[list.selectedIndex];
+  const packageValid = () => /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$/.test(pkg.value.trim());
+  const preview = item => item?.category && packageValid() ?
+    item.command.replaceAll("{package}", pkg.value.trim()) : item?.command || "";
+  const load = () => {
+    const item = selected();
+    pkg.hidden = !item?.category || !item.command.includes("{package}");
+    name.value = item?.name || "";
+    text.value = preview(item);
+    $("#delete-command").disabled = !custom.includes(item);
+  };
+  function renderList(target) {
+    const query = search.value.trim().toLowerCase();
+    results = [...presets, ...custom].filter(item =>
+      (!category.value || (item.category || "自定义") === category.value) &&
+      (item.name + " " + item.command).toLowerCase().includes(query));
+    list.replaceChildren(...results.map(item => new Option((item.category || "自定义") + " · " + item.name)),
+      new Option(results.length ? "＋ 新建命令" : "没有匹配项 · 新建命令"));
+    list.selectedIndex = Math.max(0, results.indexOf(target));
+    $("#export-commands").disabled = !custom.length;
+    load();
+  }
+  const valid = () => {
+    if (pkg.hidden || (packageValid() && !text.value.includes("{package}"))) return true;
+    status.textContent = "请填写有效的应用包名，例如 com.example.app。";
+    pkg.focus();
+    return false;
+  };
+  category.onchange = search.oninput = () => renderList();
+  pkg.oninput = () => { text.value = preview(selected()); };
+  function save(items, index, message) {
+    try {
+      if (items.length > 200 || items.some(item => typeof item?.name !== "string" || !item.name.trim() || item.name.length > 64 ||
+        typeof item.command !== "string" || !item.command.trim() || item.command.length > 2048 || /[\r\n]/.test(item.name + item.command)))
+        throw new Error("请检查命令格式，最多保存 200 条。");
+      if (new Set(items.map(item => item.name.toLowerCase())).size !== items.length) throw new Error("命令名称重复。");
+      localStorage.setItem(key, JSON.stringify(items));
+      custom = items;
+      category.value = "自定义";
+      search.value = "";
+      renderList(custom[index]);
+      status.textContent = message;
+    } catch (error) { status.textContent = error.message; }
+  }
+  list.onchange = load;
+  renderList();
+  $("#save-command").onclick = () => {
+    if (!valid()) return;
+    const items = custom.slice();
+    const index = items.includes(selected()) ? items.indexOf(selected()) : items.length;
+    items[index] = { name: name.value.trim(), command: text.value.trim() };
+    save(items, index, "已保存在当前浏览器。");
+  };
+  $("#delete-command").onclick = () => save(custom.filter(item => item !== selected()), 0, "已删除。");
+  $("#run-command").onclick = () => {
+    if (!valid()) return;
+    const item = selected();
+    const message = text.value.trim() ? "模拟执行 · " + device.serial + " · " + text.value : "请填写命令。";
+    status.textContent = message;
+    if (!item || preview(item) !== text.value) return;
+    if (custom.includes(item)) {
+      if (custom.indexOf(item) > 0) save([item, ...custom.filter(other => other !== item)], 0, message);
+      return;
+    }
+    recent = [item.name, ...recent.filter(n => n !== item.name)].slice(0, presets.length);
+    try { localStorage.setItem(recentKey, JSON.stringify(recent)); }
+    catch { status.textContent += "（无法保存排序）"; }
+    presets.splice(presets.indexOf(item), 1);
+    presets.unshift(item);
+    renderList(item);
+  };
+  $("#import-commands").onclick = () => $("#json-file").click();
+  $("#json-file").onchange = async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      if (file.size > 1048576) throw new Error();
+      const incoming = JSON.parse(await file.text());
+      const names = new Set(custom.map(item => item.name.toLowerCase()));
+      const added = incoming.filter(item => !names.has(item.name.toLowerCase()))
+        .map(({name, command}) => ({name, command}));
+      save([...custom, ...added], 0, "已导入 " + added.length + " 条，同名保留本地。");
+    } catch { status.textContent = "请选择有效的命令 JSON 文件。"; }
+  };
+  $("#export-commands").onclick = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(custom, null, 2)], {type:"application/json"}));
+    link.download = "AdbDock-commands.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
 }
 
 function showInfo(device) {
@@ -508,8 +720,15 @@ function showLogcat(device) {
 }
 
 function showSettings() {
-  openDialog("偏好设置", `<p class="dialog-copy">浏览器仅模拟悬浮窗行为，无法设置系统级置顶或调用本机 ADB。设置仅影响本次页面会话，点击保存后生效；取消或关闭弹窗不应用修改。</p><div class="dialog-settings"><label class="switch-row"><span>悬浮窗置顶<small>正式版将使用 Windows 原生窗口能力</small></span><input id="setting-topmost" type="checkbox" role="switch" ${state.topmost ? "checked" : ""}><span class="switch-track" aria-hidden="true"></span></label><label class="switch-row"><span>自动收起<small>仅在“显示浮窗”开启时生效；关闭自动收起不影响主动拖动收起</small></span><input id="setting-auto-collapse" type="checkbox" role="switch" ${state.autoCollapseEnabled ? "checked" : ""}><span class="switch-track" aria-hidden="true"></span></label><label class="field-label" for="setting-collapse-delay">收起延时（秒，1–300 的整数）</label><input class="field-input" id="setting-collapse-delay" type="number" min="1" max="300" step="1" value="${state.collapseDelaySeconds}" aria-describedby="collapse-settings-error" ${state.autoCollapseEnabled ? "" : "disabled"}><p class="settings-validation" id="collapse-settings-error" role="status"></p><label class="field-label" for="adb-path">ADB 路径（示意，只读）</label><input class="field-input" id="adb-path" value="C:\\Android\\platform-tools\\adb.exe" readonly><label class="field-label" for="scrcpy-path">scrcpy 路径（示意，只读）</label><input class="field-input" id="scrcpy-path" value="C:\\Tools\\scrcpy\\scrcpy.exe" readonly></div><div class="dialog-buttons"><button class="secondary-button" id="restore-demo">恢复正常场景</button><button class="secondary-button" id="cancel-settings">取消</button><button class="primary-button" id="save-settings" data-focus>保存</button></div>`);
+  openDialog("偏好设置", `<p class="dialog-copy">浏览器仅模拟悬浮窗行为，无法设置系统级置顶或调用本机 ADB。设置仅影响本次页面会话，点击保存后生效；取消或关闭弹窗不应用修改。</p><div class="dialog-settings"><label class="switch-row"><span>悬浮窗置顶<small>正式版将使用 Windows 原生窗口能力</small></span><input id="setting-topmost" type="checkbox" role="switch" ${state.topmost ? "checked" : ""}><span class="switch-track" aria-hidden="true"></span></label><label class="switch-row"><span>自动收起<small>仅在“显示浮窗”开启时生效；关闭自动收起不影响主动拖动收起</small></span><input id="setting-auto-collapse" type="checkbox" role="switch" ${state.autoCollapseEnabled ? "checked" : ""}><span class="switch-track" aria-hidden="true"></span></label><label class="switch-row"><span>浮窗缩为色条<small>离开 1 秒后缩进，鼠标移入时展开</small></span><input id="setting-auto-hide" type="checkbox" role="switch" ${state.autoHideEdge ? "checked" : ""}><span class="switch-track" aria-hidden="true"></span></label><label class="field-label" for="setting-edge-mode">浮窗设备显示</label><select class="field-input" id="setting-edge-mode"><option value="text">文字（序列号末两位）</option><option value="icon" ${state.showEdgeIcons ? "selected" : ""}>手机图标</option></select>${themeChoices()}<label class="field-label" for="setting-collapse-delay">收起延时（秒，1–300 的整数）</label><input class="field-input" id="setting-collapse-delay" type="number" min="1" max="300" step="1" value="${state.collapseDelaySeconds}" aria-describedby="collapse-settings-error" ${state.autoCollapseEnabled ? "" : "disabled"}><p class="settings-validation" id="collapse-settings-error" role="status"></p><label class="field-label" for="adb-path">ADB 路径（示意，只读）</label><input class="field-input" id="adb-path" value="C:\\Android\\platform-tools\\adb.exe" readonly><label class="field-label" for="scrcpy-path">scrcpy 路径（示意，只读）</label><input class="field-input" id="scrcpy-path" value="C:\\Tools\\scrcpy\\scrcpy.exe" readonly></div><div class="dialog-buttons"><button class="secondary-button" id="restore-demo">恢复正常场景</button><button class="secondary-button" id="cancel-settings">取消</button><button class="primary-button" id="save-settings" data-focus>保存</button></div>`);
   const automaticInput = $("#setting-auto-collapse");
+  const edgeMode = $("#setting-edge-mode");
+  function previewDevices() {
+    $(".skin-choices").classList.toggle("icons", edgeMode.value === "icon");
+  }
+  previewDevices();
+  edgeMode.addEventListener("change", previewDevices);
+  followCursor();
   const delayInput = $("#setting-collapse-delay");
   const validateDelay = () => {
     if (!automaticInput.checked) {
@@ -537,6 +756,9 @@ function showSettings() {
     if (seconds === null) { delayInput.focus(); return; }
     state.topmost = $("#setting-topmost").checked;
     state.autoCollapseEnabled = automaticInput.checked;
+    state.autoHideEdge = $("#setting-auto-hide").checked;
+    state.skin = $('input[name="skin"]:checked').value;
+    state.showEdgeIcons = $("#setting-edge-mode").value === "icon";
     state.collapseDelaySeconds = seconds;
     updateDesktopTip();
     closeDialog();
@@ -612,11 +834,13 @@ function collapse() {
   $("#view-caption").textContent = "贴边状态";
   updateDesktopTip();
   if (restoreFocus) $("#edge-expand-button").focus({ preventScroll: true });
+  scheduleEdgeHide();
 }
 
 function expand(focus = false) {
   if ((!state.collapsed && !state.hiddenToTray) || edgePress) return;
   stopAutoCollapse();
+  revealEdge();
   const fromTab = state.collapsed;
   openerBounds = fromTab ? edgeTab.getBoundingClientRect() : null;
   const centerX = edgeTab.offsetLeft + edgeTab.offsetWidth / 2;
@@ -699,6 +923,7 @@ function finishEdgePress(event, cancelled = false) {
     setEdgePosition(side, offset);
   }
   if (press.active) renderEdge();
+  scheduleEdgeHide();
   updateDesktopTip();
   refreshAutoCollapse(true);
 }
@@ -815,7 +1040,7 @@ edgeTab.addEventListener("lostpointercapture", finishDeviceIconSwipe);
 $("#close-panel-button").addEventListener("click", closePanel);
 $("#edge-demo-button").addEventListener("click", () => {
   closePanel();
-  notify(state.showFloatingTab ? "点击设备图标直达操作，或用“展开”查看全部设备。" : "已隐藏到模拟托盘，点击任务栏中的 ADB Dock 图标重新打开。");
+  notify(state.showFloatingTab ? "点击设备色块直达操作，或用“展开”查看全部设备。" : "已隐藏到模拟托盘，点击任务栏中的 ADB Dock 图标重新打开。");
 });
 $("#settings-button").addEventListener("click", showSettings);
 $("#floating-tab-button").addEventListener("click", () => setShowFloatingTab(!state.showFloatingTab));

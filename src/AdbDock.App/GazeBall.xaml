@@ -1,0 +1,182 @@
+<Viewbox x:Class="AdbDock.App.GazeBall" x:ClassModifier="internal"
+         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+         UseLayoutRounding="False" SnapsToDevicePixels="False" IsHitTestVisible="False" Focusable="False">
+  <Grid x:Name="Artwork" Width="100" Height="100" ClipToBounds="True">
+    <Grid.Resources>
+      <RadialGradientBrush x:Key="Pupil" Center="0.45,0.8" RadiusX="0.7" RadiusY="0.7">
+        <GradientStop Offset="0" Color="#392C70"/>
+        <GradientStop Offset="1" Color="#191038"/>
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="Blush">
+        <GradientStop Offset="0" Color="#EBFF6473"/>
+        <GradientStop Offset="1" Color="#00F55568"/>
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="Glow">
+        <GradientStop Offset="0" Color="#CA00F2FF"/>
+        <GradientStop Offset="1" Color="#0009E6FF"/>
+      </RadialGradientBrush>
+    </Grid.Resources>
+    <Grid x:Name="Orbs">
+      <Grid.Clip><EllipseGeometry Center="50,50" RadiusX="50" RadiusY="50"/></Grid.Clip>
+    <Canvas x:Name="Pixel">
+      <Ellipse Width="100" Height="100" Stroke="#19273B" StrokeThickness="1">
+        <Ellipse.Fill>
+          <RadialGradientBrush Center=".34,.22" GradientOrigin=".34,.22" RadiusX=".8" RadiusY=".8">
+            <GradientStop Offset="0" Color="#617492"/>
+            <GradientStop Offset=".48" Color="#26324C"/>
+            <GradientStop Offset=".83" Color="#0B1224"/>
+            <GradientStop Offset="1" Color="#455778"/>
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+      </Ellipse>
+      <Path Data="M21,16 Q35,4 58,6 Q39,8 21,16" Fill="#80D1E5FA"/>
+      <Canvas>
+        <Canvas.RenderTransform><TranslateTransform x:Name="VisorMotion"/></Canvas.RenderTransform>
+        <Rectangle Canvas.Left="8" Canvas.Top="23" Width="84" Height="56" RadiusX="29" RadiusY="29" Fill="#617D95"/>
+        <Rectangle Canvas.Left="8" Canvas.Top="22" Width="84" Height="55" RadiusX="28" RadiusY="28">
+          <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint=".3,1">
+            <GradientStop Offset="0" Color="#172B3F"/>
+            <GradientStop Offset="1" Color="#040B18"/>
+          </LinearGradientBrush></Rectangle.Fill>
+        </Rectangle>
+        <Canvas>
+          <Canvas.RenderTransform><TranslateTransform x:Name="LedMotion"/></Canvas.RenderTransform>
+          <Ellipse Width="35" Height="43" Canvas.Left="16" Canvas.Top="28" Fill="{StaticResource Glow}"/>
+          <Ellipse Width="35" Height="43" Canvas.Left="49" Canvas.Top="28" Fill="{StaticResource Glow}"/>
+          <Rectangle Width="13" Height="27" Canvas.Left="27" Canvas.Top="36" RadiusX="6.5" RadiusY="6.5" Fill="#6AFFF4"/>
+          <Rectangle Width="13" Height="27" Canvas.Left="60" Canvas.Top="36" RadiusX="6.5" RadiusY="6.5" Fill="#6AFFF4"/>
+        </Canvas>
+      </Canvas>
+    </Canvas>
+    <Canvas x:Name="Grape" Visibility="Collapsed">
+      <Ellipse Width="100" Height="100">
+        <Ellipse.Fill>
+          <RadialGradientBrush Center=".34,.23" GradientOrigin=".34,.23" RadiusX=".8" RadiusY=".8">
+            <GradientStop Offset="0" Color="#B4A1FF"/>
+            <GradientStop Offset=".3" Color="#9077FC"/>
+            <GradientStop Offset=".6" Color="#7354FA"/>
+            <GradientStop Offset=".88" Color="#5236CE"/>
+            <GradientStop Offset="1" Color="#9071FF"/>
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+      </Ellipse>
+      <Path Data="M20,18 Q32,5 53,7 Q35,8 20,18" Fill="#8EFFFFFF"/>
+      <Canvas>
+        <Canvas.RenderTransform><TranslateTransform x:Name="GrapeMotion"/></Canvas.RenderTransform>
+        <Ellipse Canvas.Left="16.5" Canvas.Top="23.5" Width="32" Height="41" Fill="White"/>
+        <Ellipse Canvas.Left="51.5" Canvas.Top="23.5" Width="32" Height="41" Fill="White"/>
+        <Canvas>
+          <Canvas.RenderTransform><TranslateTransform x:Name="PupilMotion"/></Canvas.RenderTransform>
+          <Ellipse Canvas.Left="23" Canvas.Top="31.5" Width="19" Height="25" Fill="{StaticResource Pupil}"/>
+          <Ellipse Canvas.Left="58" Canvas.Top="31.5" Width="19" Height="25" Fill="{StaticResource Pupil}"/>
+          <Ellipse Canvas.Left="27" Canvas.Top="36" Width="4.8" Height="4.8" Fill="White"/>
+          <Ellipse Canvas.Left="62" Canvas.Top="36" Width="4.8" Height="4.8" Fill="White"/>
+        </Canvas>
+        <Path Data="M44,70 C45,78 55,78 56,70" Stroke="#332069" StrokeThickness="3.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+      </Canvas>
+    </Canvas>
+    <Canvas x:Name="Peach" Visibility="Collapsed">
+      <Ellipse Width="100" Height="100" Stroke="#F79C72" StrokeThickness="1.2">
+        <Ellipse.Fill>
+          <RadialGradientBrush Center=".4,.26" GradientOrigin=".4,.26" RadiusX=".77" RadiusY=".77">
+            <GradientStop Offset="0" Color="#FFF2D6"/>
+            <GradientStop Offset=".54" Color="#FFCFAB"/>
+            <GradientStop Offset=".91" Color="#FF966F"/>
+            <GradientStop Offset="1" Color="#FFB396"/>
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+      </Ellipse>
+      <Ellipse Canvas.Left="21" Canvas.Top="11" Width="23" Height="7" Fill="#4EFFFFFF"/>
+      <Canvas>
+        <Canvas.RenderTransform><TranslateTransform x:Name="PeachMotion"/></Canvas.RenderTransform>
+        <Ellipse Canvas.Left="10" Canvas.Top="52" Width="23" Height="15" Fill="{StaticResource Blush}"/>
+        <Ellipse Canvas.Left="67" Canvas.Top="52" Width="23" Height="15" Fill="{StaticResource Blush}"/>
+        <Ellipse Canvas.Left="24" Canvas.Top="36" Width="13.5" Height="20" Fill="#41212D"/>
+        <Ellipse Canvas.Left="62.5" Canvas.Top="36" Width="13.5" Height="20" Fill="#41212D"/>
+        <Ellipse Canvas.Left="27" Canvas.Top="39" Width="4" Height="4" Fill="White"/>
+        <Ellipse Canvas.Left="65.5" Canvas.Top="39" Width="4" Height="4" Fill="White"/>
+        <Path Data="M42,58 C43,69 57,69 58,58" Stroke="#632E33" StrokeThickness="3.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+      </Canvas>
+    </Canvas>
+    </Grid>
+    <Canvas x:Name="Train" Visibility="Collapsed">
+      <Path Fill="#294461" Data="M-10,65 H16 V78 H-10 Z M72,35 H94 L90,54 H76 Z M68,31 H98 V38 H68 Z"/>
+      <Rectangle Canvas.Left="10" Canvas.Top="28" Width="47" Height="48" RadiusX="4" RadiusY="4" Fill="#ED4C3F"/>
+      <Rectangle Canvas.Left="5" Canvas.Top="21" Width="56" Height="10" RadiusX="5" RadiusY="5" Fill="#213854"/>
+      <Rectangle Canvas.Left="19" Canvas.Top="35" Width="27" Height="22" RadiusX="3" RadiusY="3" Fill="#FFF1B6"/>
+      <Path Fill="#0C7990" Data="M52,44 H102 Q118,44 118,63 V79 H52 Z"/>
+      <Path Fill="#48B3BD" Data="M53,47 H100 V53 H53 Z"/>
+      <Path Fill="#FFBD37" Data="M88,44 H96 V76 H88 Z M56,44 H62 V76 H56 Z"/>
+      <Path Fill="#EF4739" Data="M8,71 H113 L128,88 H100 V80 H8 Z"/>
+      <Ellipse Canvas.Left="104" Canvas.Top="47" Width="18" Height="18" Fill="#FFE381" Stroke="#223854" StrokeThickness="3"/>
+      <Ellipse Canvas.Left="11" Canvas.Top="64" Width="39" Height="39" Fill="#223854"/>
+      <Ellipse Canvas.Left="21" Canvas.Top="74" Width="19" Height="19" Fill="#FFBA43"/>
+      <Ellipse Canvas.Left="53" Canvas.Top="73" Width="29" Height="29" Fill="#223854"/>
+      <Ellipse Canvas.Left="85" Canvas.Top="73" Width="29" Height="29" Fill="#223854"/>
+      <Path Stroke="#E8F7FF" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M30,84 L68,88 H100"/>
+      <Canvas Canvas.Left="83" Canvas.Top="31" Opacity=".96">
+        <Ellipse Width="21" Height="21" Canvas.Left="-10.5" Canvas.Top="-10.5" Fill="White" Stroke="#748BA8" StrokeThickness="2">
+          <Ellipse.RenderTransform><TranslateTransform x:Name="SmokeFar"/></Ellipse.RenderTransform>
+        </Ellipse>
+        <Ellipse Width="17" Height="17" Canvas.Left="-8.5" Canvas.Top="-8.5" Fill="#E6F1F9" Stroke="#8197B2" StrokeThickness="2">
+          <Ellipse.RenderTransform><TranslateTransform x:Name="SmokeMid"/></Ellipse.RenderTransform>
+        </Ellipse>
+        <Ellipse Width="12" Height="12" Canvas.Left="-6" Canvas.Top="-6" Fill="#B1C6D7" Stroke="#69859F" StrokeThickness="2">
+          <Ellipse.RenderTransform><TranslateTransform x:Name="SmokeNear"/></Ellipse.RenderTransform>
+        </Ellipse>
+      </Canvas>
+    </Canvas>
+    <Canvas x:Name="Caterpillar" Visibility="Collapsed">
+      <Path Stroke="#5D4025" StrokeThickness="6" Data="M43,36 Q43,12 29,11 M86,36 Q88,12 100,11"/>
+      <Ellipse Canvas.Left="22" Canvas.Top="3" Width="16" Height="16" Fill="#F98538"/>
+      <Ellipse Canvas.Left="92" Canvas.Top="3" Width="16" Height="16" Fill="#F98538"/>
+      <Ellipse Canvas.Left="8" Canvas.Top="17" Width="112" Height="85" Stroke="#6EAA2B" StrokeThickness="3">
+        <Ellipse.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#E5FF73" Offset="0"/><GradientStop Color="#8BDA36" Offset="1"/></LinearGradientBrush></Ellipse.Fill>
+      </Ellipse>
+      <Ellipse Canvas.Left="21" Canvas.Top="28" Width="43" Height="46" Fill="White"/>
+      <Ellipse Canvas.Left="64" Canvas.Top="28" Width="43" Height="46" Fill="White"/>
+      <Canvas>
+        <Canvas.RenderTransform><TranslateTransform x:Name="BugEyes"/></Canvas.RenderTransform>
+        <Ellipse Canvas.Left="31" Canvas.Top="38" Width="23" Height="27" Fill="#263A22"/>
+        <Ellipse Canvas.Left="74" Canvas.Top="38" Width="23" Height="27" Fill="#263A22"/>
+        <Ellipse Canvas.Left="36" Canvas.Top="41" Width="7" Height="7" Fill="White"/>
+        <Ellipse Canvas.Left="79" Canvas.Top="41" Width="7" Height="7" Fill="White"/>
+      </Canvas>
+      <Ellipse Canvas.Left="20" Canvas.Top="71" Width="19" Height="10" Fill="#F98D67"/>
+      <Ellipse Canvas.Left="89" Canvas.Top="71" Width="19" Height="10" Fill="#F98D67"/>
+      <Path Stroke="#3B4421" StrokeThickness="5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M50,79 Q64,96 78,79"/>
+    </Canvas>
+    <Canvas x:Name="Submarine" Visibility="Collapsed">
+      <Path Stroke="#FFC53B" StrokeThickness="10" Data="M43,39 V11 H66"/>
+      <Path Stroke="#E3F9FC" StrokeThickness="11" Data="M61,5 V17"/>
+      <Rectangle Canvas.Left="0" Canvas.Top="26" Width="116" Height="68" RadiusX="34" RadiusY="34" Fill="#FFAD27"/>
+      <Rectangle Canvas.Left="2" Canvas.Top="25" Width="111" Height="53" RadiusX="27" RadiusY="27" Fill="#FFDF58"/>
+      <Ellipse Canvas.Left="40" Canvas.Top="29" Width="56" Height="56" Fill="#092F57" Stroke="#FFFCBA" StrokeThickness="5"/>
+      <Path Stroke="#B06925" StrokeThickness="5" Data="M16,47 V64 M26,47 V64"/>
+      <Canvas>
+        <Canvas.RenderTransform><RotateTransform x:Name="BeamAngle" CenterX="68" CenterY="57"/></Canvas.RenderTransform>
+        <Path Fill="#B3FFFAAF" Data="M68,53 L125,35 V79 L68,61 Z"/>
+        <Ellipse Canvas.Left="71" Canvas.Top="46" Width="22" Height="22" Fill="#FFFCE6"/>
+      </Canvas>
+      <Ellipse Canvas.Left="4" Canvas.Top="6" Width="12" Height="12" Fill="#A3EEFF"/>
+      <Ellipse Canvas.Left="19" Canvas.Top="18" Width="7" Height="7" Fill="#72C8E6"/>
+    </Canvas>
+    <Canvas x:Name="Space" Visibility="Collapsed">
+      <Path Fill="#B19AFF" Data="M6,52 L0,3 H38 L65,52 L38,101 H0 Z"/>
+      <Path Fill="#FF735C" Data="M7,33 L-5,52 7,71 H31 V33 Z"/>
+      <Path Fill="#9585E4" Data="M12,21 H62 Q92,21 126,52 Q92,89 62,89 H12 Z"/>
+      <Path Fill="#F6FAFF" Data="M12,21 H62 Q92,21 126,52 Q92,77 62,77 H12 Z"/>
+      <Path Stroke="#8961B6" StrokeThickness="7" Data="M25,27 V74"/>
+      <Ellipse Canvas.Left="35" Canvas.Top="21" Width="62" Height="62" Fill="#161F4A" Stroke="#7391C6" StrokeThickness="4"/>
+      <Ellipse Canvas.Left="47" Canvas.Top="33" Width="38" Height="38" Stroke="#32839B" StrokeThickness="2"/>
+      <Canvas>
+        <Canvas.RenderTransform><RotateTransform x:Name="RadarAngle" CenterX="66" CenterY="52"/></Canvas.RenderTransform>
+        <Path Fill="#883BFFEF" Data="M66,52 L77,28 Q92,35 92,52 Z"/>
+        <Path Stroke="#59FFF2" StrokeThickness="4" Data="M66,52 H92"/>
+        <Ellipse Canvas.Left="81" Canvas.Top="46" Width="12" Height="12" Fill="White"/>
+      </Canvas>
+      <Path Fill="#FFF8BD" Data="M103,1 L106,10 116,13 106,16 103,25 100,16 90,13 100,10 Z"/>
+    </Canvas>
+  </Grid>
+</Viewbox>

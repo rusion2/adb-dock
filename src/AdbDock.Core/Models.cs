@@ -30,8 +30,17 @@ public sealed record ProcessResult(int ExitCode, string Output, string Error)
 }
 
 public enum DockSide { None, Left, Right, Top, Bottom }
+public enum DockSkin { Pixel, Grape, Peach, Train, Caterpillar, Submarine, Space }
 
 public sealed record FloatingTabPlacement(DockSide Side, int X, int Y);
+
+public sealed class PanelPreferences
+{
+    public int? X { get; set; }
+    public int? Y { get; set; }
+    public bool? Topmost { get; set; }
+    public bool? AutoCollapse { get; set; }
+}
 
 public sealed class AppSettings
 {
@@ -43,6 +52,15 @@ public sealed class AppSettings
     public string ScreenshotDirectory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "AdbDock");
     public bool Topmost { get; set; } = true;
     public bool ShowFloatingTab { get; set; } = true;
+    public bool AutoHideEdge { get; set; } = true;
+    public bool ShowEdgeIcons { get; set; }
+    public DockSkin Skin { get; set; } = DockSkin.Pixel;
+    public bool PanelTopmost { get; set; } = true;
+    public bool PanelAutoCollapse { get; set; }
+    public bool RememberPanels { get; set; } = true;
+    public bool ArrangePanels { get; set; } = true;
+    public bool KeepOfflinePanels { get; set; } = true;
+    public Dictionary<string, PanelPreferences> Panels { get; set; } = new(StringComparer.Ordinal);
     public bool AutoCollapse { get; set; } = true;
     public bool HasConnectedDevice { get; set; }
     public int AutoCollapseDelaySeconds { get; set; } = DefaultAutoCollapseDelaySeconds;
@@ -52,4 +70,5 @@ public sealed class AppSettings
     public int? WindowX { get; set; }
     public int? WindowY { get; set; }
     public Dictionary<string, string> DeviceAliases { get; set; } = new(StringComparer.Ordinal);
+    public List<string> RecentPresetNames { get; set; } = [];
 }

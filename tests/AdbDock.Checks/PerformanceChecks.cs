@@ -92,15 +92,15 @@ public static partial class OperationsChecks
         using var cancellation = new CancellationTokenSource();
         var sample = operations.ReadPerformanceAsync(serial, cancellation.Token);
         var running = await fake.NextAsync();
-        var key = operations.SendKeyAsync(serial, "Home");
-        Check(!key.IsCompleted && fake.Count == 1, "Performance reads hold the existing same-device queue.");
+        var stateRequest = operations.RunCommandAsync(serial, "get-state");
+        Check(!stateRequest.IsCompleted && fake.Count == 1, "Performance reads hold the existing same-device queue.");
         cancellation.Cancel();
         await ExpectAsync<OperationCanceledException>(() => sample);
         await running.WaitForExitAsync();
         var next = await fake.NextAsync();
-        EqualArguments(next, "-s", serial, "shell", "input", "keyevent", "3");
+        EqualArguments(next, "-s", serial, "get-state");
         await next.SendAsync(exitCode: 0);
-        await key.WaitAsync(Deadline);
+        await stateRequest.WaitAsync(Deadline);
         Check(fake.Count == 2, "Cancelling a partial sample never starts its remaining metric requests.");
     }
 

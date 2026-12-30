@@ -1,0 +1,74 @@
+<Window x:Class="AdbDock.App.DevicePanelWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:local="clr-namespace:AdbDock.App"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="356" Height="300" WindowStyle="None" ResizeMode="NoResize"
+        ShowInTaskbar="False" Background="Transparent" AllowsTransparency="True" UseLayoutRounding="True">
+  <Border Background="{DynamicResource DockSurface}" BorderBrush="{DynamicResource DockRim}" BorderThickness="1" CornerRadius="{DynamicResource DockRadius}">
+    <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition Height="*"/><RowDefinition Height="40"/></Grid.RowDefinitions>
+      <Border Background="{DynamicResource DockHeader}" CornerRadius="{DynamicResource DockTop}" MouseLeftButtonDown="DragPanel" Padding="14,0,10,0" ToolTip="拖动此处移动设备面板">
+        <DockPanel>
+          <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+            <ToggleButton x:Name="AutoButton" Style="{StaticResource HeaderIconButton}" Click="PreferenceClick" AutomationProperties.Name="自动收起此面板">
+              <Viewbox Width="17" Height="17"><Path Data="M12,3 A9,9 0 1 1 11.99,3 M12,7 V12 L16,14" Style="{StaticResource ToolbarGlyph}"/></Viewbox>
+            </ToggleButton>
+            <ToggleButton x:Name="PinButton" Style="{StaticResource HeaderIconButton}" Click="PreferenceClick" AutomationProperties.Name="置顶此面板">
+              <Viewbox Width="17" Height="17"><Path Data="M8,3 H16 M9,3 V9 L5,14 V15 H19 V14 L15,9 V3 M12,15 V21" Style="{StaticResource ToolbarGlyph}"/></Viewbox>
+            </ToggleButton>
+            <Button x:Name="CloseButton" Style="{StaticResource HeaderIconButton}" Click="ClosePanel" ToolTip="关闭此面板，后台任务继续" AutomationProperties.Name="关闭此设备面板">
+              <Viewbox Width="16" Height="16"><Path Data="{StaticResource CloseGlyphGeometry}" Style="{StaticResource ToolbarGlyph}"/></Viewbox>
+            </Button>
+          </StackPanel>
+          <Viewbox Width="40" Height="34" Margin="0,0,10,0" VerticalAlignment="Center">
+            <Grid Width="32" Height="26" ClipToBounds="True">
+              <local:DockTile Skin="{DynamicResource DockSkin}" Fill="{Binding EdgeBackground}"/>
+              <TextBlock Text="{Binding EdgeLabel}" FontFamily="{DynamicResource LabelFont}" Foreground="{DynamicResource TileInk}"
+                         FontSize="15" FontWeight="Bold" Margin="{DynamicResource BadgePadding}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Grid>
+          </Viewbox>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tooltip}"/>
+            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+              <TextBlock Text="{Binding Status}" Foreground="{Binding Tone}" FontSize="11"/>
+              <TextBlock Text="{Binding Connection}" Foreground="{DynamicResource Muted}" FontSize="11" Margin="8,0,0,0"/>
+            </StackPanel>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="14,7,14,4">
+        <StackPanel>
+          <DockPanel Margin="0,0,0,4">
+            <Button x:Name="AliasButton" DockPanel.Dock="Right" Content="备注" Click="AliasClick" Padding="8,2" MinHeight="28"/>
+            <Button DockPanel.Dock="Right" Content="复制" Click="CopySerialClick" Padding="8,2" MinHeight="28" Margin="4,0" ToolTip="复制设备序列号"/>
+            <TextBlock Text="{Binding Serial}" ToolTip="{Binding Serial}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" AutomationProperties.AutomationId="SelectedSerial"/>
+          </DockPanel>
+          <UniformGrid x:Name="Actions" Columns="3" Margin="-4,0,-4,0">
+            <Button Style="{StaticResource ActionButton}" Tag="mirror" Click="ActionClick" Background="{DynamicResource AccentTint}" AutomationProperties.AutomationId="MirrorButton"><StackPanel><TextBlock Text="▣" FontSize="19" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/><TextBlock Text="设备投屏" Margin="0,3,0,0"/></StackPanel></Button>
+            <Button x:Name="CaptureButton" Style="{StaticResource ActionButton}" Tag="screenshot" Click="ActionClick" AutomationProperties.AutomationId="ScreenshotButton">
+              <StackPanel>
+                <Viewbox x:Name="CameraGlyph" Width="19" Height="19"><Path Data="{StaticResource CameraGlyphGeometry}" Style="{StaticResource ToolbarGlyph}"/></Viewbox>
+                <Rectangle x:Name="StopGlyph" Width="15" Height="15" RadiusX="3" RadiusY="3" Margin="0,2" Fill="#C63D55" Visibility="Collapsed"/>
+                <TextBlock x:Name="CaptureLabel" Text="截图 / 录屏" Margin="0,3,0,0"/>
+              </StackPanel>
+            </Button>
+            <Button Style="{StaticResource ActionButton}" Tag="install" Click="ActionClick" AutomationProperties.AutomationId="InstallButton"><StackPanel><TextBlock Text="⇩" FontSize="19" HorizontalAlignment="Center"/><TextBlock Text="安装 APK" Margin="0,3,0,0"/></StackPanel></Button>
+            <Button Style="{StaticResource ActionButton}" Tag="commands" Click="ActionClick" AutomationProperties.AutomationId="CommandsButton">
+              <StackPanel><Viewbox Width="19" Height="19"><Path Data="M3,5 H21 V19 H3 Z M7,9 L10,12 L7,15 M13,15 H17" Style="{StaticResource ToolbarGlyph}"/></Viewbox><TextBlock Text="ADB 命令" Margin="0,3,0,0"/></StackPanel>
+            </Button>
+            <Button Style="{StaticResource ActionButton}" Tag="info" Click="ActionClick" AutomationProperties.AutomationId="InfoButton"><StackPanel><TextBlock Text="ⓘ" FontSize="19" HorizontalAlignment="Center"/><TextBlock Text="设备信息" Margin="0,3,0,0"/></StackPanel></Button>
+            <Button Style="{StaticResource ActionButton}" Tag="logcat" Click="ActionClick" AutomationProperties.AutomationId="LogcatButton"><StackPanel><TextBlock Text="≡" FontSize="19" HorizontalAlignment="Center"/><TextBlock Text="查看日志" Margin="0,3,0,0"/></StackPanel></Button>
+          </UniformGrid>
+        </StackPanel>
+      </ScrollViewer>
+      <Border Grid.Row="2" Background="{DynamicResource DockHeader}" CornerRadius="{DynamicResource DockBottom}" Padding="14,4">
+        <DockPanel>
+          <Button x:Name="ResultButton" Content="结果" DockPanel.Dock="Right" Padding="8,2" MinHeight="28" Click="ResultsClick" Margin="6,0,0,0" IsEnabled="False"/>
+          <Button x:Name="LatestButton" DockPanel.Dock="Right" Padding="8,2" MinHeight="28" Click="LatestClick" Visibility="Collapsed"/>
+          <TextBlock x:Name="Feedback" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

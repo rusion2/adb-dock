@@ -1,0 +1,18 @@
+<Window x:Class="AdbDock.App.EdgeWindow" x:ClassModifier="internal" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="ADB Dock · 贴边浮窗" Width="30" Height="88" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" UseLayoutRounding="True" SnapsToDevicePixels="True" AutomationProperties.AutomationId="EdgeWindow" PreviewKeyDown="WindowKeyDown">
+  <Border x:Name="Frame" BorderThickness="1" CornerRadius="18" ClipToBounds="True" xmlns:local="clr-namespace:AdbDock.App">
+    <Border.ContextMenu><ContextMenu Opened="ContextMenuOpened" Closed="ContextMenuClosed" AutomationProperties.AutomationId="MainContextMenu"><MenuItem Header="显示设备列表" Click="EdgeArrowClick"/><MenuItem Header="设置" Click="OpenSettings"/><Separator/><MenuItem Header="退出 ADB Dock" Click="ExitClick" AutomationProperties.AutomationId="ExitMenuItem"/></ContextMenu></Border.ContextMenu>
+    <Grid>
+      <UniformGrid x:Name="EdgeStrip" Visibility="Collapsed" Cursor="Hand"
+                   AutomationProperties.Name="设备状态色条，移入显示浮窗" MouseEnter="RevealEdge"/>
+      <StackPanel x:Name="EdgePanel">
+        <Border x:Name="EdgeSummary" Background="Transparent" Focusable="True" Cursor="SizeAll" PreviewMouseLeftButtonDown="SummaryMouseDown" PreviewMouseLeftButtonUp="SummaryMouseUp" PreviewMouseMove="SummaryMouseMove" LostMouseCapture="SummaryLostCapture" PreviewKeyDown="SummaryKeyDown" ToolTip="按住拖动浮窗" AutomationProperties.AutomationId="EdgeSummary" AutomationProperties.Name="拖动或使用方向键移动浮窗">
+          <Border x:Name="EdgeGrip" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <StackPanel x:Name="EdgeDevices"/>
+        <Button x:Name="EdgeArrow" Style="{StaticResource EdgeExpandButton}" Click="EdgeArrowClick" ToolTip="展开设备列表" AutomationProperties.AutomationId="EdgeArrow" AutomationProperties.Name="展开设备列表">
+          <local:GazeBall x:Name="EdgeBall" Width="24" Height="24"/>
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>

@@ -7,6 +7,7 @@
   <title>ADB Dock · 让设备，触手可及</title>
   <link rel="icon" href="src/AdbDock.App/Assets/AppIcon.svg">
   <link rel="stylesheet" href="style.css">
+  <script src="command-presets.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -50,7 +51,7 @@
 
     <section class="workbench" id="preview" aria-label="悬浮窗交互原型">
       <div class="preview-column">
-        <div class="stage-caption"><span><span class="caption-dot"></span> 桌面预览 <span class="caption-divider">/</span> <span id="view-caption">设备面板</span></span><span class="caption-tip"><svg><use href="#i-mouse"/></svg> 按住 ADB 和数量即可拖动，试试四边停靠</span></div>
+        <div class="stage-caption"><span><span class="caption-dot"></span> 桌面预览 <span class="caption-divider">/</span> <span id="view-caption">设备面板</span></span><span class="caption-tip"><svg><use href="#i-mouse"/></svg> 按住浮窗短条即可拖动，试试四边停靠</span></div>
         <div class="desktop" id="desktop">
           <div class="desktop-art" aria-hidden="true"><div class="ribbon ribbon-one"></div><div class="ribbon ribbon-two"></div><div class="ribbon ribbon-three"></div></div>
           <div class="desktop-watermark" aria-hidden="true"><span>LESS FRICTION.</span><span>MORE FOCUS.</span><small>把专注，还给手头的工作。</small></div>
@@ -66,11 +67,12 @@
           </section>
 
           <section class="edge-tab tone-warning" id="edge-tab" hidden aria-label="ADB 贴边设备列表">
-            <button class="edge-summary" id="edge-expand-button" aria-label="仅拖动贴边条，点击不展开，方向键切换停靠边" title="仅用于拖动：按住 ADB 和数量区域并移动即可拖动；点击不展开"><span class="edge-brand">ADB</span><strong id="edge-count">2<span>/3</span></strong><span class="edge-state"><span class="status-dot amber"></span><span id="edge-status">待授权</span></span></button>
+            <div id="edge-strip" aria-hidden="true"></div>
+            <button class="edge-summary" id="edge-expand-button" aria-label="仅拖动贴边条，点击不展开，方向键切换停靠边" title="按住短条拖动浮窗" ></button>
             <div class="edge-device-list" id="edge-device-list" role="group" aria-label="各设备连接状态"></div>
-            <button class="edge-open-button" id="edge-open-button" aria-label="展开全部设备" title="展开全部设备">展开</button>
+            <button class="edge-open-button" id="edge-open-button" aria-label="展开设备列表" title="展开设备列表"></button>
           </section>
-          <div class="desktop-tip" id="desktop-tip"><span class="keycap">↔</span><span>支持四边停靠 · 收起后按住 ADB 和数量区域即可拖动</span></div>
+          <div class="desktop-tip" id="desktop-tip"><span class="keycap">↔</span><span>支持四边停靠 · 收起后按住短条即可拖动</span></div>
           <div class="desktop-taskbar" role="group" aria-label="模拟 Windows 任务栏"><span class="taskbar-weather" aria-hidden="true"><span class="weather-orb"></span><span>晴朗<small>适合专注的一天</small></span></span><div class="taskbar-apps"><span class="taskbar-windows windows-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="search-shape" aria-hidden="true"></span><span class="folder-shape" aria-hidden="true"></span><button class="taskbar-adb" id="tray-reopen-button" type="button" title="从模拟托盘重新打开 ADB Dock" aria-label="从模拟托盘重新打开 ADB Dock"><svg aria-hidden="true"><use href="#i-device"/></svg></button></div><span class="taskbar-time" aria-hidden="true">14:32<small>2026/11/17</small></span></div>
         </div>
         <div class="preview-bottom"><span><span class="simulation-dot"></span> 交互原型 · 所有设备与命令均为模拟</span><button id="reset-button"><svg><use href="#i-refresh"/></svg> 重置预览</button></div>
@@ -88,7 +90,7 @@
         </div>
         <div class="rail-divider"></div>
         <div class="rail-heading"><span class="section-number">02</span><h2>让它安静地待在一边</h2></div>
-        <p class="rail-description">按住 ADB 与数量区域可拖动。点击或向左滑动设备图标，打开该设备的操作面板；点击末端“展开”查看全部设备。</p>
+        <p class="rail-description">按住短条或尾部拖动。绿、黄、灰分别表示在线、未授权和离线。点击或左滑设备格打开操作面板，点击末端的角色或车头查看全部设备。可在设置里切换七套主题。</p>
         <button class="edge-demo-button" id="edge-demo-button"><svg><use href="#i-close"/></svg><span>体验关闭面板</span><svg><use href="#i-chevron"/></svg></button>
         <p class="rail-description">“显示浮窗”默认开启，关闭面板时收为贴边条；关闭显示浮窗后，面板保持打开，主动关闭才隐藏到模拟托盘。自动收起可在设置中开关并调整 1–300 秒延时，默认 2 秒。</p>
         <div class="design-note"><span class="note-icon"><svg><use href="#i-spark"/></svg></span><div><strong>少一点切换，多一点专注。</strong><p>点击设备进入操作页，试试投屏、截图和安装 APK。</p></div></div>

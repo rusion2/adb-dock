@@ -9,7 +9,10 @@
   const result = document.getElementById("result");
   const prototype = document.getElementById("prototype");
   prototype.addEventListener("load", async () => {
+    const keys = ["adb-dock-commands", "adb-dock-recent-presets"];
+    const before = keys.map(key => localStorage.getItem(key));
     try {
+      keys.forEach(key => localStorage.removeItem(key));
       const doc = prototype.contentDocument;
       const find = (selector) => doc.querySelector(selector);
       const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -31,6 +34,44 @@
       const screenshot = () => find('[data-action="screenshot"]');
 
       find('[data-device="pixel"]').click();
+      const record = () => find('[data-action="record"]');
+      record().click();
+      check(record().textContent === "停止录屏", "Missing recording stop action");
+      selectDevice("xiaomi");
+      check(record().textContent === "开始录屏", "Recording followed the device selector");
+      selectDevice("pixel");
+      record().click();
+      check(!find('[data-action="keys"]'), "Old key panel is still present");
+      find('[data-action="commands"]').click();
+      check(find("#commands").length === 201, "Expected 200 command presets and New");
+      check(find("#command-text").value === "shell getprop ro.product.model", "Missing preset");
+      find("#run-command").click();
+      check(find("#command-status").textContent.includes("38271FDJH00C8T"), "Command target lost");
+      find("#commands").selectedIndex = 1;
+      find("#commands").dispatchEvent(new Event("change"));
+      check(find("#command-text").value === "shell am start -a android.settings.SETTINGS", "Missing Android Settings command");
+      find("#run-command").click();
+      check(find("#commands").selectedIndex === 0, "Last run preset not first");
+      find("#command-category").value = "指定应用";
+      find("#command-category").dispatchEvent(new Event("change"));
+      check(find("#commands").length === 22, "Expected 21 app-specific presets and New");
+      find("#command-search").value = "PM PATH";
+      find("#command-search").dispatchEvent(new Event("input"));
+      const pkg = find("#command-package");
+      check(!pkg.hidden && find("#commands").length === 2, "Preset search failed");
+      pkg.value = "app; id";
+      pkg.dispatchEvent(new Event("input"));
+      find("#run-command").click();
+      check(find("#command-status").textContent.includes("有效的应用包名"), "Invalid package name accepted");
+      pkg.value = "com.example.app";
+      pkg.dispatchEvent(new Event("input"));
+      check(find("#command-text").value === "shell pm path com.example.app", "Package name missing in preview");
+      find("#run-command").click();
+      find("#dialog-close").click();
+      find('[data-action="commands"]').click();
+      check(find("#command-name").value === "APK 安装路径" && !find("#command-package").value,
+        "Preset order was lost or the package name was retained");
+      find("#dialog-close").click();
       install();
       check(screenshot().disabled, "Pixel should be busy during installation");
       selectDevice("xiaomi");
@@ -55,6 +96,8 @@
       result.textContent = "PASS";
     } catch (error) {
       result.textContent = "FAIL " + error.message;
+    } finally {
+      keys.forEach((key, i) => before[i] === null ? localStorage.removeItem(key) : localStorage.setItem(key, before[i]));
     }
   });
 </script>

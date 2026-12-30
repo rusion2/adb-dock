@@ -61,37 +61,6 @@ public class TextWindow : OutputWindow
     protected internal override string GetOutputText() => Output.Text;
 }
 
-public sealed class KeysWindow : Window
-{
-    public KeysWindow(string device, Func<string, Task<bool>> send, string serial)
-    {
-        Title = "按键控制 · " + device; Width = 350; Height = 350; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; Background = Brushes.White;
-        System.Windows.Automation.AutomationProperties.SetAutomationId(this, "KeysWindow");
-        var root = new StackPanel { Margin = new Thickness(22) };
-        root.Children.Add(new TextBlock { Text = device, FontSize = 18, FontWeight = FontWeights.SemiBold });
-        root.Children.Add(new TextBlock { Text = serial, ToolTip = serial, FontFamily = new FontFamily("Consolas"), FontSize = 11, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 5, 0, 0) });
-        root.Children.Add(new TextBlock { Text = "按键立即发送到此设备，请确认目标。", Foreground = Palette.Gray, FontSize = 11, Margin = new Thickness(0, 8, 0, 12) });
-        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
-        var result = new TextBlock { FontSize = 11, Foreground = Palette.Gray, Margin = new Thickness(0, 10, 0, 0) };
-        foreach (var (key, label) in new[] { ("Home", "Home"), ("Back", "返回"), ("Recent", "最近任务"), ("Wake", "亮屏") })
-        {
-            var button = new Button { Content = label, Margin = new Thickness(3), Height = 42 };
-            button.Click += async (_, _) =>
-            {
-                grid.IsEnabled = false; result.Text = "发送中…";
-                try { result.Text = await send(key) ? "按键已发送" : "未完成，请查看主窗口的操作反馈"; }
-                finally { grid.IsEnabled = true; }
-            };
-            grid.Children.Add(button);
-        }
-        root.Children.Add(grid); root.Children.Add(result);
-        var close = new Button { Content = "关闭", IsCancel = true, Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
-        System.Windows.Automation.AutomationProperties.SetAutomationId(close, "KeysCloseButton");
-        close.Click += (_, _) => Close(); root.Children.Add(close);
-        Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    }
-}
-
 public sealed class LogWindow : OutputWindow
 {
     private readonly CancellationTokenSource cancellation = new();
@@ -221,7 +190,7 @@ public sealed class LogWindow : OutputWindow
     private void ShowLogText(string text)
     {
         var detail = new TextWindow("日志原文", text, focusText: true) { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        detail.ShowDialog();
+        detail.Show();
     }
 
     internal void AppendLines(IEnumerable<string> lines)

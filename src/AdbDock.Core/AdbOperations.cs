@@ -52,24 +52,12 @@ public sealed partial class AdbOperations : IAsyncDisposable
         }, cancellationToken);
     }
 
-    public Task SendKeyAsync(string serial, string key, CancellationToken cancellationToken = default)
+    public Task<ProcessResult> RunCommandAsync(string serial, string command, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        var keyCode = key.ToUpperInvariant() switch
-        {
-            "HOME" => "3",
-            "BACK" => "4",
-            "RECENT" => "187",
-            "WAKE" => "224",
-            _ => throw new ArgumentException("仅支持 Home、Back、Recent、Wake。", nameof(key))
-        };
-        return RunShortAsync(serial, async (target, token) =>
-        {
-            // All remote shell arguments are fixed tokens, never user-provided shell fragments.
-            var result = await ProcessRunner.RunAsync(_adbPath,
-                target.Arguments("shell", "input", "keyevent", keyCode), ShortTimeout, token).ConfigureAwait(false);
-            result.EnsureSuccess();
-        }, cancellationToken);
+        var arguments = AdbCommand.Parse(command);
+        return WithDeviceAsync(serial, (connection, token) =>
+            ProcessRunner.RunAsync(_adbPath, connection.Target.Arguments(arguments),
+                TimeSpan.FromMinutes(2), token, outputLimit: 128 * 1024), queued: true, cancellationToken);
     }
 
     public Task<string> ReadInfoAsync(string serial, CancellationToken cancellationToken = default) =>

@@ -7,7 +7,7 @@ namespace AdbDock.Core;
 public static class ProcessRunner
 {
     public static Process Start(string executable, IEnumerable<string> arguments,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null, bool redirectInput = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executable);
         ArgumentNullException.ThrowIfNull(arguments);
@@ -19,6 +19,7 @@ public static class ProcessRunner
             WorkingDirectory = Path.GetDirectoryName(executablePath) ?? AppContext.BaseDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = redirectInput,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
@@ -48,15 +49,15 @@ public static class ProcessRunner
 
     public static async Task<ProcessResult> RunAsync(string executable, IEnumerable<string> arguments,
         TimeSpan timeout, CancellationToken cancellationToken = default,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null, int? outputLimit = null)
     {
         ValidateTimeout(timeout);
         cancellationToken.ThrowIfCancellationRequested();
         using var timeoutSource = new CancellationTokenSource(timeout);
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
         using var process = Start(executable, arguments, environment);
-        var output = process.StandardOutput.ReadToEndAsync(operation.Token);
-        var error = process.StandardError.ReadToEndAsync(operation.Token);
+        var output = ReadAsync(process.StandardOutput, operation.Token, outputLimit);
+        var error = ReadAsync(process.StandardError, operation.Token, outputLimit);
         var exited = process.WaitForExitAsync(operation.Token);
         try
         {
@@ -77,6 +78,24 @@ public static class ProcessRunner
             }
             throw;
         }
+    }
+
+    internal static async Task<string> ReadAsync(StreamReader reader, CancellationToken token, int? limit)
+    {
+        if (limit is not int max) return await reader.ReadToEndAsync(token).ConfigureAwait(false);
+        var text = new StringBuilder();
+        var buffer = new char[4096];
+        var truncated = false;
+        // Keep draining the pipe even after the display buffer is full.
+        int count;
+        while ((count = await reader.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) > 0)
+        {
+            var keep = Math.Min(max - text.Length, count);
+            text.Append(buffer, 0, keep);
+            truncated |= keep < count;
+        }
+        if (truncated) text.AppendLine().Append("… 输出过长，已截断");
+        return text.ToString();
     }
 
     public static Task RunBinaryToFileAsync(string executable, IEnumerable<string> arguments,
