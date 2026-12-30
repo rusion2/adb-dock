@@ -8,7 +8,10 @@
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
-<p align="center"><a href="https://github.com/rusion2/adb-dock/releases/download/v0.1.3/AdbDock-0.1.3-win-x64-Setup.exe"><strong>Download the v0.1.3 stable installer (Windows x64)</strong></a></p>
+<p align="center">
+  <a href="https://github.com/rusion2/adb-dock/releases/download/v0.2.0/AdbDock-0.2.0-win-x64-Setup.exe"><strong>Download the v0.2.0 stable installer (Windows x64)</strong></a><br>
+  <a href="https://github.com/rusion2/adb-dock/releases/tag/v0.2.0">Release notes</a> · <a href="https://github.com/rusion2/adb-dock/releases/download/v0.2.0/AdbDock-0.2.0-win-x64-Setup.exe.sha256">SHA-256 checksum</a>
+</p>
 
 <p align="center">Device connections require ADB. scrcpy is optional for mirroring. Download each tool separately.<br><a href="https://developer.android.com/tools/releases/platform-tools">Official Android SDK Platform-Tools (includes ADB)</a> · <a href="https://github.com/Genymobile/scrcpy">Official scrcpy</a></p>
 
@@ -18,17 +21,21 @@
   <a href="#quick-start">Get started</a> · <a href="#upgrade">Upgrade</a> · <a href="#preview">Screenshots</a> · <a href="#usage">Usage</a> · <a href="#development">Build from source</a> · <a href="#packaging">Packaging</a>
 </p>
 
-ADB Dock is a local Windows companion for Android devices. Check connection status, choose a device, then mirror its screen, save a screenshot, install an APK, send a basic key event, or inspect logs. It switches between a device panel and a compact edge tab, with no account or backend service required.
+ADB Dock is a local Windows companion for Android devices. Check connection status, choose a device, then mirror its screen, capture a screenshot or recording, install an APK, run an ADB command, or inspect logs. The edge tab, device list and per-device panels can all stay visible. No account or backend service is required.
 
-**`v0.1.3`** is the first stable release. The floating tab remembers where it was docked. On first collapse, it sits one-third of the way down the right edge of the work area. Active operations survive temporary ADB listener or device-list failures. Operations on the old connection end if the same serial reconnects with a new transport ID. [Upgrade instructions](#upgrade)
+**v0.2.0 is now stable.** Open a separate panel for each device. Record one phone while running ADB commands or checking logs on another. The edge tab stays available throughout.
 
-Earlier `0.1.x` installers and portable packages remain historical test builds, including those without a beta suffix. [Versioning policy](docs/versioning.md)
+- [Seven themes](#preview) coordinate the edge tab, status strip, device list and open panels. Each character or vehicle follows the pointer.
+- [Screen capture](#capture-and-commands) saves PNG screenshots and silent MP4 recordings of up to three minutes.
+- [ADB commands](#capture-and-commands) include 200 searchable presets in 10 categories, recent-use ordering and JSON import and export for custom commands.
+
+Upgrading from v0.1.3 or a beta? Finish recordings and file transfers before following the [upgrade instructions](#upgrade). [Versioning policy](docs/versioning.md)
 
 ## Features
 
 - **Clear device status**: distinguish online, unauthorized, offline, no devices, and ADB failures, with separate online and discovered counts.
-- **Four-edge docking and a system tray**: the floating tab is enabled by default. Closing the panel returns to the edge tab when enabled, or hides it to the tray when disabled. Automatic collapse has its own switch and adjustable delay.
-- **Six everyday tools**: scrcpy mirroring, PNG screenshots, APK installation, Home / Back / Recent / Wake keys, device information, and Logcat. Every device action targets the selected serial number.
+- **Four-edge docking and a system tray**: the floating tab is enabled by default. Closing the list leaves the tab and other windows available. Automatic collapse has its own switch and adjustable delay.
+- **Six everyday tools**: scrcpy mirroring, PNG screenshots and MP4 recording, APK installation, ADB commands, device information, and Logcat. Every device action targets the selected serial number.
 - **Regex log filtering**: retain up to 20,000 recent lines, filter or clear the view, pause display, copy, and export.
 - **Whole-device monitoring**: manually start or pause CPU, memory, battery level, and battery-temperature sampling from device information.
 - **Per-user installation**: the installer includes the .NET runtime and supports sign-in startup and uninstallation, without administrator privileges.
@@ -49,8 +56,14 @@ These are native WPF windows with fixture devices, logs, and metrics. The applic
 </p>
 
 <p align="center">
-  <img src="docs/images/first-launch.png" width="266" alt="First-launch guide for configuring ADB">
-  <img src="docs/images/docked-bar.png" width="266" alt="Top edge tab with a click-to-expand button">
+  <img src="docs/images/first-launch.png" width="300" alt="Android connection guide">
+  <img src="docs/images/dock-themes.png" width="363" alt="Seven theme previews and device panel settings">
+</p>
+
+<p align="center">
+  <img src="docs/images/docked-bar.png" width="213" alt="Device suffixes and connection states">
+  <img src="docs/images/dock-train.png" width="263" alt="One train car per device">
+  <img src="docs/images/dock-caterpillar.png" width="263" alt="One caterpillar segment per device">
 </p>
 
 <a id="quick-start"></a>
@@ -62,6 +75,8 @@ Check GitHub Releases for published packages. You can also run the app from sour
 - **Portable**: extract the entire ZIP, then run `AdbDock.exe`. The default portable package requires the **Windows x64 .NET 10 Desktop Runtime**; a `self-contained` package includes its runtime.
 
 On a first installation, “Start ADB Dock when I sign in to Windows” is selected by default. You can turn it off in the wizard or later in Settings.
+
+To verify the download, run `Get-FileHash .\AdbDock-0.2.0-win-x64-Setup.exe -Algorithm SHA256` in PowerShell and compare the result with the checksum linked above.
 
 <a id="upgrade"></a>
 ### Upgrade an existing installation
@@ -104,24 +119,36 @@ Keep each distribution complete rather than copying only its executable.
 2. Connect it to your PC with a USB data cable. When the phone asks **Allow USB debugging?**, confirm that it is your computer and tap **Allow**.
 3. The device list refreshes automatically. Once your device shows **在线** (Online), click it to open its actions. If it shows **未授权** (Unauthorized), check the phone for the prompt. If it shows **离线** (Offline), click it for connection guidance.
 
-Devices already connected over the network through ADB also appear in the list. APK installation and key events act on the selected device. Check its serial number before proceeding.
+Devices already connected over the network through ADB also appear in the list. APK installation and ADB commands act on the selected device. Check its serial number before proceeding.
 
 <a id="usage"></a>
 ## Usage
 
 ### Desktop controls
 
-- Click **展开** (Expand) at the end of the edge tab to open the full device list.
+- Click the character or vehicle at the end of the tab to open the full device list.
+- Choose a [dock theme](docs/images/dock-themes.png) in **设置 → 贴边浮窗 → 浮窗主题**. The train's smoke, caterpillar's eyes, submarine's light and space train's radar follow the pointer. Three round characters are also available. Saving updates the tab, strip, list and open device panels together. Windows remembers the choice across restarts.
 - Click a device icon on the tab, or swipe left from the icon, to open its action panel. Offline or unauthorized devices open connection guidance.
-- **Switch devices** with the selector beside the **设备操作** (Device actions) heading. The closed selector shows the current device name. Hover to see its full name, serial number, and status. The list shows all three for each online device and supports keyboard selection. Operations already in progress keep their original target.
-- Click **备注** (Alias) on the action panel or use the device list context menu to save a local device alias. Its first character appears on the edge tab.
-- Click the camera in the device list to save a PNG directly to the configured folder. **打开图片** (Open image) opens the latest one. **截图另存** (Save screenshot as) on the action panel lets you pick a path and filename.
-- Use the title-bar **显示浮窗** (Show floating tab) switch to choose where the close button sends the panel. With the switch on, closing the panel returns it to the edge tab. With the switch off, closing hides it in the tray. Double-click the tray icon to reopen the panel.
+- **Control multiple devices** by clicking each device in the tab or list. A dot marks an open panel. Click its tile again to bring it forward. Each panel stays bound to one serial number and keeps its own history. The clock and pin buttons control auto-hide and always-on-top for that device.
+- Click **备注** (Alias) on the action panel or use the device list context menu to save a local device alias. In **贴边浮窗** (Edge tab) settings, choose phone icons or the last two serial characters. The tab shrinks to a segmented 10-DIP strip one second after the pointer leaves. Hover to restore the full tab, or disable **贴边后缩为色条** to keep the tiles visible. Green means online, amber means unauthorized, and gray means offline. Hover for the full serial and alias.
+- Click the camera in the device list to save a PNG directly to the configured folder. **打开图片** (Open image) opens the latest one. **截图 / 录屏 → 截图另存为** (Save screenshot as) on the action panel lets you pick a path and filename.
+- **独立设备面板** (Device panels) in Settings controls default pinning, auto-hide, position memory, automatic placement, and whether panels stay open on disconnect. Closing a device panel leaves its background jobs and tool windows running. Close the device list separately. Reopen it from the tray or the edge tab.
 - **Automatic collapse** starts after ADB Dock first sees an online device. The app remembers this across restarts and continues to use your settings after devices disconnect. When both the floating tab and automatic collapse are enabled, the countdown begins when the pointer leaves the panel and the tab’s original location. The default is **2 seconds**. In Settings you can turn it off or choose **1–300 seconds**, then click **保存** (Save). Returning to the panel or tab position cancels the countdown. Dragging and interacting with a menu, dialog, or file picker pause it.
-- **Move the edge tab** by dragging the ADB/device-count area. Movement begins as soon as the pointer crosses the Windows drag threshold. Releasing in place keeps the tab compact. With keyboard focus on that area, use the arrow keys to choose a screen edge. To dock the full panel manually, enable the floating tab, drag the title bar toward any screen edge, and release.
-- **结果** (Results) holds the latest 20 operation results for this session. Use it to copy or export results, or open the most recent screenshot. To quit the application, choose **退出 ADB Dock** from the tray or context menu. The Settings footer shows the running version.
+- **Move the edge tab** by dragging the short grip or tail. Movement begins as soon as the pointer crosses the Windows drag threshold. Releasing in place keeps the tab compact. With keyboard focus on that area, use the arrow keys to choose a screen edge. To dock the full panel manually, enable the floating tab, drag the title bar toward any screen edge, and release.
+- **结果** (Results) holds the latest 20 operation results for this session. Use it to copy or export results, or open the most recent screenshot or recording. To quit the application, choose **退出 ADB Dock** from the tray or context menu. The Settings footer shows the running version.
 
 The native app saves preferences locally. The prototype stores device aliases in the current browser.
+
+<a id="capture-and-commands"></a>
+### Screen recording and ADB commands
+
+- Select **截图 / 录屏 → 开始录屏** to start a silent MP4 recording using [Android screenrecord](https://developer.android.com/tools/adb#screenrecord). Press **停止** on the same device or let it finish after three minutes. The video goes into the configured capture folder. Wait for the transfer to finish before unplugging the device or quitting.
+- Browse 200 presets across 10 categories or search by name or command text. Successful runs move to the top of their respective lists. Presets and custom commands keep separate orders across restarts. Previewing, canceling or failing a command leaves the order unchanged.
+- Under **指定应用** (Specific app), enter a package name to preview any of 21 commands for tasks such as finding an APK, checking app startup or inspecting frame times. The package name is cleared when you close the window. Save a custom command to keep the resolved text. Some [Settings actions](https://developer.android.com/reference/android/provider/Settings) and [diagnostic commands](https://developer.android.com/tools/dumpsys) depend on the device and Android version.
+- Open **ADB 命令** to run a preset or save, edit and delete custom commands. The `adb` prefix is optional. ADB Dock selects the device automatically. Use absolute paths for local files. Custom commands require confirmation. Commands time out after 120 seconds.
+- Export and import custom commands as a JSON array such as `[{"name":"Screen size","command":"shell wm size"}]`. Imports keep existing names and never run automatically. Limits are 1 MiB and 200 entries. The library is stored in plain text at `%LOCALAPPDATA%\AdbDock\commands.json`. Check for sensitive parameters before sharing.
+
+![ADB command preview for a specific package on a fixture device](docs/images/app-commands.png)
 
 ### Log filtering
 
